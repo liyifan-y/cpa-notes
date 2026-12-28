@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>会计分录笔记</title>
+<script>
+  // 尽早应用已保存的配色主题，避免打开时闪一下默认色
+  (function () { try { var t = localStorage.getItem('cpa_theme'); if (t) document.documentElement.setAttribute('data-theme', t); } catch (e) { /* ignore */ } })();
+</script>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="topbar">
+  <div class="brand"><img src="../build/icon-256.png" alt=""><span>会计分录笔记</span><small>桌面版 · 笔记库 + 草稿本</small></div>
+  <div class="nav" id="nav">
+    <button data-view="notes" class="active">笔记库</button>
+    <button data-view="drafts">草稿本</button>
+  </div>
+  <div class="spacer"></div>
+  <button class="topbtn filebtn" id="btnData" title="数据文件与备份"><span class="file-dot" id="fileDot"></span><span id="fileTxt">加载中…</span></button>
+  <button class="topbtn" id="btnExport" title="把全部数据另存为一个备份文件">导出备份</button>
+  <button class="topbtn" id="btnImport" title="从备份文件合并导入">导入备份</button>
+  <button class="topbtn" id="btnSettings" title="截图识别：API Key / 模型设置">识别设置</button>
+  <select class="theme-sel" id="themeSel" title="配色主题（VSCode 风格）">
+    <option value="light">浅色 Light+</option>
+    <option value="dark">深色 Dark+</option>
+    <option value="monokai">Monokai</option>
+    <option value="onedark">One Dark</option>
+    <option value="solarized-light">Solarized 浅</option>
+    <option value="solarized-dark">Solarized 深</option>
+  </select>
+</div>
+<div class="layout">
+  <div class="sidebar" id="sidebar"></div>
+  <div class="content" id="content"></div>
+</div>
+<div id="modalRoot"></div>
+<div id="modalRoot2"></div>
+<div id="modalRoot3"></div>
+<div class="toast" id="toast"><span id="toastMsg"></span><button class="toast-act hidden" id="toastAct"></button></div>
+<input type="file" id="fileImage" accept="image/*" style="display:none">
+<script src="preset.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

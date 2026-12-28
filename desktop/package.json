@@ -1,0 +1,15 @@
+{
+  "name": "kuaijifenlu-notes",
+  "productName": "会计分录笔记",
+  "version": "1.0.0",
+  "description": "会计分录笔记（笔记库 + 草稿本）桌面版",
+  "main": "main.js",
+  "private": true,
+  "scripts": {
+    "start": "electron .",
+    "test": "node test/run-tests.js"
+  },
+  "devDependencies": {
+    "electron": "33.4.11"
+  }
+}

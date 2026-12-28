@@ -1,0 +1,36 @@
+# ================= 依赖 / 打包产物 =================
+node_modules/
+desktop/node_modules/
+桌面版/
+dist/
+out/
+*.asar
+
+# ================= 本地运行时数据（个人数据，不提交） =================
+桌面版数据/
+CPA笔记数据.json
+backups/
+.screenshots/
+*.lnk
+*.log
+
+# ================= 密钥 / 本机配置（不提交） =================
+.env
+.env.*
+!.env.example
+config.json
+**/config.json
+*.pem
+*.key
+*.p12
+*.pfx
+
+# ================= 内部工作区记录 =================
+.workbuddy/
+
+# ================= 编辑器 / 系统 =================
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+desktop.ini

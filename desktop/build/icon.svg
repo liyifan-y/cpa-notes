@@ -1,0 +1,52 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#3a74a8"/>
+      <stop offset="0.55" stop-color="#2c5f8d"/>
+      <stop offset="1" stop-color="#1c3f61"/>
+    </linearGradient>
+    <linearGradient id="card" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ffffff"/>
+      <stop offset="1" stop-color="#f2f6fb"/>
+    </linearGradient>
+    <filter id="sh" x="-20%" y="-20%" width="140%" height="140%">
+      <feDropShadow dx="0" dy="10" stdDeviation="14" flood-color="#0b2239" flood-opacity="0.32"/>
+    </filter>
+  </defs>
+
+  <!-- 圆角底板 -->
+  <rect x="16" y="16" width="480" height="480" rx="112" fill="url(#bg)"/>
+  <!-- 左上柔光 -->
+  <circle cx="118" cy="96" r="150" fill="#ffffff" opacity="0.07"/>
+
+  <!-- 笔记本卡片 -->
+  <g filter="url(#sh)">
+    <rect x="92" y="76" width="328" height="360" rx="40" fill="url(#card)"/>
+  </g>
+  <!-- 左侧装订边 -->
+  <rect x="92" y="120" width="26" height="272" fill="#2c5f8d" opacity="0.14"/>
+  <!-- 装订孔 -->
+  <circle cx="172" cy="116" r="9" fill="#2c5f8d" opacity="0.28"/>
+  <circle cx="256" cy="116" r="9" fill="#2c5f8d" opacity="0.28"/>
+  <circle cx="340" cy="116" r="9" fill="#2c5f8d" opacity="0.28"/>
+
+  <!-- T 字账户：横线 -->
+  <rect x="142" y="236" width="228" height="10" rx="5" fill="#2c5f8d" opacity="0.30"/>
+  <!-- T 字账户：竖线 -->
+  <rect x="251" y="236" width="10" height="164" rx="5" fill="#2c5f8d" opacity="0.30"/>
+
+  <!-- 借 / 贷 -->
+  <text x="188" y="206" text-anchor="middle" font-family="Microsoft YaHei, PingFang SC, SimHei, sans-serif" font-weight="700" font-size="88" fill="#c0392b">借</text>
+  <text x="324" y="206" text-anchor="middle" font-family="Microsoft YaHei, PingFang SC, SimHei, sans-serif" font-weight="700" font-size="88" fill="#157f3d">贷</text>
+
+  <!-- 金额条 -->
+  <rect x="158" y="268" width="70" height="12" rx="6" fill="#9fb4ca"/>
+  <rect x="158" y="298" width="52" height="12" rx="6" fill="#c3d2e1"/>
+  <rect x="286" y="268" width="70" height="12" rx="6" fill="#9fb4ca"/>
+  <rect x="286" y="298" width="44" height="12" rx="6" fill="#c3d2e1"/>
+
+  <!-- 底部平衡条 -->
+  <rect x="142" y="372" width="228" height="12" rx="6" fill="#157f3d" opacity="0.22"/>
+  <circle cx="142" cy="378" r="12" fill="#157f3d"/>
+  <path d="M136 378 l4.5 4.5 l8 -9" fill="none" stroke="#ffffff" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

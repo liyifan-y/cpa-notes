@@ -1,0 +1,123 @@
+'use strict';
+/**
+ * 打包绿色便携版：
+ *   node build/pack.js
+ * 产物：<项目>/桌面版/会计分录笔记/  （双击 会计分录笔记.exe 即可运行）
+ * 数据目录：<项目>/桌面版数据/CPA笔记数据.json（首次启动自动创建）
+ */
+const fs = require('fs');
+const path = require('path');
+
+const desktopDir = path.resolve(__dirname, '..');
+const projectDir = path.resolve(desktopDir, '..');
+const distSrc = path.join(desktopDir, 'node_modules', 'electron', 'dist');
+const outDir = path.join(projectDir, '桌面版', '会计分录笔记');
+const appName = '会计分录笔记';
+
+function rmrf(p) { if (fs.existsSync(p)) fs.rmSync(p, { recursive: true, force: true }); }
+function copyDir(src, dst, filter) {
+  fs.mkdirSync(dst, { recursive: true });
+  for (const name of fs.readdirSync(src)) {
+    const s = path.join(src, name), d = path.join(dst, name);
+    if (filter && !filter(s, name)) continue;
+    const st = fs.statSync(s);
+    if (st.isDirectory()) copyDir(s, d, filter);
+    else fs.copyFileSync(s, d);
+  }
+}
+
+if (!fs.existsSync(path.join(distSrc, 'electron.exe'))) {
+  console.error('未找到 Electron 运行时：' + distSrc);
+  process.exit(1);
+}
+
+rmrf(outDir);
+fs.mkdirSync(outDir, { recursive: true });
+
+// 1) 复制 Electron 运行时
+for (const name of fs.readdirSync(distSrc)) {
+  if (name === 'resources') continue;
+  const s = path.join(distSrc, name), d = path.join(outDir, name);
+  const st = fs.statSync(s);
+  if (st.isDirectory()) copyDir(s, d);
+  else fs.copyFileSync(s, d);
+}
+// 精简语言包：只留中英文（不影响功能，节省体积）
+const locDir = path.join(outDir, 'locales');
+if (fs.existsSync(locDir)) {
+  for (const f of fs.readdirSync(locDir)) {
+    if (!/^(zh-CN|en-US)\.pak$/.test(f)) fs.rmSync(path.join(locDir, f));
+  }
+}
+// 2) 重命名 exe
+const exeName = appName + '.exe';
+fs.renameSync(path.join(outDir, 'electron.exe'), path.join(outDir, exeName));
+
+// 3) 组装 resources/app
+const resDir = path.join(outDir, 'resources');
+fs.mkdirSync(resDir, { recursive: true });
+rmrf(path.join(resDir, 'default_app.asar'));
+const appDir = path.join(resDir, 'app');
+fs.mkdirSync(path.join(appDir, 'renderer'), { recursive: true });
+fs.mkdirSync(path.join(appDir, 'lib'), { recursive: true });
+fs.mkdirSync(path.join(appDir, 'build'), { recursive: true });
+['main.js', 'preload.js', 'package.json'].forEach(function (f) { fs.copyFileSync(path.join(desktopDir, f), path.join(appDir, f)); });
+['data.js', 'recognize.js', 'preset-subjects.json'].forEach(function (f) { fs.copyFileSync(path.join(desktopDir, 'lib', f), path.join(appDir, 'lib', f)); });
+['index.html', 'app.js', 'style.css', 'preset.js'].forEach(function (f) { fs.copyFileSync(path.join(desktopDir, 'renderer', f), path.join(appDir, 'renderer', f)); });
+['icon.ico', 'icon-256.png'].forEach(function (f) { fs.copyFileSync(path.join(desktopDir, 'build', f), path.join(appDir, 'build', f)); });
+
+// 4) 使用说明
+const readme = [
+  '会计分录笔记 · 桌面版（笔记库 + 草稿本）',
+  '==============================================',
+  '',
+  '【怎么打开】',
+  '双击本文件夹里的「会计分录笔记.exe」即可（也可以点桌面的「会计分录笔记」快捷方式）。',
+  '',
+  '【数据存在哪】',
+  '数据文件：' + path.join(projectDir, '桌面版数据', 'CPA笔记数据.json') + '（首次启动自动创建，已内置 153 个常用科目）',
+  '自动备份：同目录下 backups 文件夹，最多保留最近 15 份；顶部「数据文件」按钮里可以立即备份 / 恢复 / 切换数据文件。',
+  '每次改动 0.5 秒内自动保存，先写临时文件再整体替换，不会写坏原文件。',
+  '',
+  '【笔记库】',
+  '和网页版（实例库 / 科目速查 / 练习模式）完全独立：这里只放你自己的笔记。',
+  '· 左侧「+ 新建章节」建一级章节；把鼠标移到章节上点 ＋ 可直接在该章节下新建笔记。',
+  '· 分录每一行 = 借/贷 + 科目 + 备注 + 金额。备注会显示在科目后面的灰色括号里（如 管理费用（管理不善）），也参与搜索。',
+  '· 点分录里的科目名可弹出科目卡片；详情里点掌握状态徽标可切换；右上角可导出/导入 JSON 备份。',
+  '',
+  '【草稿本】',
+  '· 新草稿打开后光标就在第一行科目上；输入科目会弹出联想（支持拼音首字母，如 glfy → 管理费用）；候选高亮时按回车 = 只选中，不会跳行。',
+  '· 键盘流（每行 4 个格子都会经过）：Tab = 借/贷 → 科目 → 备注 → 金额 → 下一行 借/贷（末行自动新增）；Enter = 在科目/备注/金额 上直接换到下一行 借/贷，在 借/贷 上确认方向并跳到本行科目；在 借/贷 上用 ↑/↓ 切换 借↔贷；Shift+Tab 反向。',
+  '· 新行方向自动配好：只有借方时新行默认「贷」，反之默认「借」；新增的行/步骤光标先落在 借/贷 标签上，选好方向再 Tab 到科目。',
+  '· 底部实时显示借贷合计与差额方向；删除一行/步骤后 5 秒内可点「撤销」。',
+  '· 存为笔记：把整张草稿带步骤、科目、备注、金额一起存进笔记库（草稿本身保留）。',
+  '',
+  '【不用手敲：三种录入方式】',
+  '1) 点「📷 识别截图」（草稿本右上角 / 新建笔记的分录区）→ 选一张分录截图 → 识别结果先弹出来给你改 → 选「插入为新步骤 / 追加到当前步骤 / 替换全部分录」。',
+  '2) 直接 Ctrl+V 粘贴截图：草稿本里、或新建/编辑笔记的弹层里都可以（草稿本也可把图片拖进窗口），效果同上；识别弹层里还能再粘贴一张图替换。',
+  '3) 复制「借：管理费用（管理不善） 12 / 贷：银行存款 12」这类文字，在草稿本或笔记编辑器空白处 Ctrl+V → 本地直接解析成分录行（不联网）。',
+  '识别默认用火山方舟豆包视觉模型（读取系统环境变量 ARK_API_KEY）；也可点右上角「识别设置」自己填写 API Key / Base URL / 模型名（换任意 OpenAI 兼容且支持图片的模型都行），并有「测试连接」。',
+  '识别需要联网；没网、没 Key 或额度不足时会给出中文提示，并可改用粘贴文字的方式。',
+  '',
+  '【配色主题】',
+  '顶栏最右侧下拉框可切换 6 套 VSCode 风格配色：浅色 Light+（默认）、深色 Dark+、Monokai、One Dark、Solarized 浅、Solarized 深；选完立即生效，下次打开自动记住。',
+  '',
+  '【快捷键】',
+  'Ctrl+C / Ctrl+V / Ctrl+A 等常规编辑快捷键可用；视图菜单里有缩放、重新加载、开发者工具。',
+  '',
+  '【文件说明】',
+  '本文件夹可整个拷走（绿色版）；数据文件在「桌面版数据」文件夹，重装/重新打包不会动它。',
+].join('\r\n');
+fs.writeFileSync(path.join(outDir, '使用说明.txt'), '\ufeff' + readme, 'utf8');
+
+// 统计体积
+let total = 0, files = 0;
+(function walk(d) {
+  for (const n of fs.readdirSync(d)) {
+    const p = path.join(d, n), st = fs.statSync(p);
+    if (st.isDirectory()) walk(p); else { total += st.size; files++; }
+  }
+})(outDir);
+console.log('打包完成：' + outDir);
+console.log('文件数 ' + files + '，体积 ' + (total / 1024 / 1024).toFixed(1) + ' MB');
+console.log('可执行文件：' + path.join(outDir, exeName));

@@ -1,0 +1,142 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<title>CPA 分录练习 · 产品介绍播片（9:16）</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body {
+    background: #05090d;
+    font-family: "Microsoft YaHei", "PingFang SC", system-ui, sans-serif;
+    color: #fff;
+    height: 100vh;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    overflow: hidden;
+  }
+  /* 9:16 画布，自动适配窗口高度 */
+  #stage {
+    position: relative;
+    height: 100vh;
+    aspect-ratio: 9 / 16;
+    max-width: 100vw;
+    background: #0b1620;
+    overflow: hidden;
+    cursor: pointer;
+  }
+  .scene {
+    position: absolute;
+    inset: 0;
+    opacity: 0;
+    animation: fade 24s infinite;
+  }
+  .scene img {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+  }
+  .scene.cover img { object-fit: contain; background: #0f2740; }
+  .scene .shot {
+    position: absolute;
+    inset: 8% 6% 22% 6%;
+    background: #fff;
+    border-radius: 16px;
+    overflow: hidden;
+    box-shadow: 0 24px 60px rgba(0,0,0,.6);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .scene .shot img { position: static; width: 100%; height: auto; object-fit: contain; }
+  .caption {
+    position: absolute;
+    left: 0; right: 0; bottom: 8%;
+    text-align: center;
+    padding: 0 7%;
+    font-size: clamp(18px, 4.4vh, 40px);
+    font-weight: 800;
+    line-height: 1.45;
+    text-shadow: 0 4px 18px rgba(0,0,0,.85);
+    letter-spacing: .5px;
+  }
+  .caption em { font-style: normal; color: #ffd479; }
+  .badge {
+    position: absolute;
+    top: 5%; left: 50%; transform: translateX(-50%);
+    background: rgba(255,255,255,.14);
+    border: 1px solid rgba(255,255,255,.3);
+    border-radius: 100px;
+    padding: .5em 1.4em;
+    font-size: clamp(11px, 1.9vh, 16px);
+    letter-spacing: 2px;
+    white-space: nowrap;
+  }
+  @keyframes fade {
+    0%      { opacity: 0; transform: scale(1.04); }
+    1.5%    { opacity: 1; transform: scale(1); }
+    12.5%   { opacity: 1; transform: scale(1.03); }
+    14%     { opacity: 0; transform: scale(1.05); }
+    100%    { opacity: 0; transform: scale(1.04); }
+  }
+  .s1 { animation-delay: 0s; }
+  .s2 { animation-delay: 3.4s; }
+  .s3 { animation-delay: 6.8s; }
+  .s4 { animation-delay: 10.2s; }
+  .s5 { animation-delay: 13.6s; }
+  .s6 { animation-delay: 17s; }
+  .s7 { animation-delay: 20.4s; }
+  /* 进度条 */
+  .bar { position: absolute; left: 0; bottom: 0; height: 3px; background: #ffd479; width: 0; animation: grow 24s linear infinite; z-index: 5; }
+  @keyframes grow { from { width: 0 } to { width: 100% } }
+  .hint {
+    position: fixed; bottom: 12px; left: 0; right: 0;
+    text-align: center; font-size: 12px; color: #6c8092;
+  }
+</style>
+<div id="stage">
+  <div class="scene s1 cover">
+    <img src="封面-抖音-9x16.png" alt="">
+    <div class="caption">分录<em>看得懂</em>，一合上书就写不出来？</div>
+  </div>
+  <div class="scene s2">
+    <div class="badge">100+ 真账例题</div>
+    <div class="shot"><img src="01-实例库.png" alt=""></div>
+    <div class="caption">按 CPA 章节排好，<em>21 章</em>随时挑</div>
+  </div>
+  <div class="scene s3">
+    <div class="badge">自己动手写</div>
+    <div class="shot"><img src="02-笔记详情.png" alt=""></div>
+    <div class="caption">借 / 贷 / 科目 / 金额，<em>一行行写</em>出来</div>
+  </div>
+  <div class="scene s4">
+    <div class="badge">逐步判分</div>
+    <div class="shot"><img src="04-练习闪卡.png" alt=""></div>
+    <div class="caption">写完立刻判，<em>错哪行标哪行</em></div>
+  </div>
+  <div class="scene s5">
+    <div class="badge">科目速查</div>
+    <div class="shot"><img src="03-科目速查.png" alt=""></div>
+    <div class="caption"><em>150 个科目</em>，拼音首字母就能搜</div>
+  </div>
+  <div class="scene s6">
+    <div class="badge">草稿纸</div>
+    <div class="shot"><img src="05-草稿本.png" alt=""></div>
+    <div class="caption">借贷合计<em>实时算</em>，不平马上变红</div>
+  </div>
+  <div class="scene s7">
+    <div class="badge">纯本地 · 不联网</div>
+    <div class="shot"><img src="06-数据存储.png" alt=""></div>
+    <div class="caption">数据<em>自动存成本地文件</em>，清缓存也不丢</div>
+  </div>
+  <div class="bar"></div>
+</div>
+<div class="hint">点击画面全屏 · 用手机 / 电脑录屏即可得到视频（24 秒循环）</div>
+<script>
+  document.getElementById('stage').addEventListener('click', function () {
+    if (!document.fullscreenElement) this.requestFullscreen && this.requestFullscreen();
+    else document.exitFullscreen();
+  });
+</script>
+</html>
