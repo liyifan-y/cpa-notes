@@ -25,39 +25,80 @@ function copyDir(src, dst, filter) {
     else fs.copyFileSync(s, d);
   }
 }
+// 只补缺失文件（应用正在运行时用：被占用的运行时文件不覆盖，只把缺的补齐）
+function copyDirMissing(src, dst) {
+  fs.mkdirSync(dst, { recursive: true });
+  for (const name of fs.readdirSync(src)) {
+    const s = path.join(src, name), d = path.join(dst, name);
+    const st = fs.statSync(s);
+    if (st.isDirectory()) copyDirMissing(s, d);
+    else if (!fs.existsSync(d)) fs.copyFileSync(s, d);
+  }
+}
 
 if (!fs.existsSync(path.join(distSrc, 'electron.exe'))) {
   console.error('未找到 Electron 运行时：' + distSrc);
   process.exit(1);
 }
 
-rmrf(outDir);
+const exeName = appName + '.exe';
+let inPlace = false; // 增量更新模式（旧版本还在运行，文件被占用）
+if (fs.existsSync(outDir)) {
+  try { rmrf(outDir); }
+  catch (e) {
+    inPlace = true;
+    console.warn('检测到已有版本正在运行（文件被占用），改为增量更新：保留运行时，刷新应用代码与说明。');
+  }
+}
 fs.mkdirSync(outDir, { recursive: true });
 
 // 1) 复制 Electron 运行时
-for (const name of fs.readdirSync(distSrc)) {
-  if (name === 'resources') continue;
-  const s = path.join(distSrc, name), d = path.join(outDir, name);
-  const st = fs.statSync(s);
-  if (st.isDirectory()) copyDir(s, d);
-  else fs.copyFileSync(s, d);
-}
-// 精简语言包：只留中英文（不影响功能，节省体积）
-const locDir = path.join(outDir, 'locales');
-if (fs.existsSync(locDir)) {
-  for (const f of fs.readdirSync(locDir)) {
-    if (!/^(zh-CN|en-US)\.pak$/.test(f)) fs.rmSync(path.join(locDir, f));
+if (!inPlace) {
+  for (const name of fs.readdirSync(distSrc)) {
+    if (name === 'resources') continue;
+    const s = path.join(distSrc, name), d = path.join(outDir, name);
+    const st = fs.statSync(s);
+    if (st.isDirectory()) copyDir(s, d);
+    else fs.copyFileSync(s, d);
+  }
+  // 精简语言包：只留中英文（不影响功能，节省体积）
+  const locDir = path.join(outDir, 'locales');
+  if (fs.existsSync(locDir)) {
+    for (const f of fs.readdirSync(locDir)) {
+      if (!/^(zh-CN|en-US)\.pak$/.test(f)) fs.rmSync(path.join(locDir, f));
+    }
+  }
+  // 2) 重命名 exe
+  fs.renameSync(path.join(outDir, 'electron.exe'), path.join(outDir, exeName));
+} else {
+  for (const name of fs.readdirSync(distSrc)) {
+    if (name === 'resources') continue;
+    const s = path.join(distSrc, name);
+    const st = fs.statSync(s);
+    if (name === 'electron.exe') {
+      if (!fs.existsSync(path.join(outDir, exeName))) fs.copyFileSync(s, path.join(outDir, exeName));
+      continue;
+    }
+    if (st.isDirectory()) copyDirMissing(s, path.join(outDir, name));
+    else if (!fs.existsSync(path.join(outDir, name))) fs.copyFileSync(s, path.join(outDir, name));
+  }
+  if (fs.existsSync(path.join(outDir, 'electron.exe'))) { try { rmrf(path.join(outDir, 'electron.exe')); } catch (e) {} }
+  for (const f of ['zh-CN.pak', 'en-US.pak']) {
+    const d = path.join(outDir, 'locales', f);
+    if (!fs.existsSync(d)) {
+      fs.mkdirSync(path.dirname(d), { recursive: true });
+      fs.copyFileSync(path.join(distSrc, 'locales', f), d);
+    }
   }
 }
-// 2) 重命名 exe
-const exeName = appName + '.exe';
-fs.renameSync(path.join(outDir, 'electron.exe'), path.join(outDir, exeName));
 
-// 3) 组装 resources/app
+// 3) 组装 resources/app（整目录重建；若被占用则退回逐文件覆盖）
 const resDir = path.join(outDir, 'resources');
 fs.mkdirSync(resDir, { recursive: true });
-rmrf(path.join(resDir, 'default_app.asar'));
+try { rmrf(path.join(resDir, 'default_app.asar')); } catch (e) {}
 const appDir = path.join(resDir, 'app');
+try { rmrf(appDir); }
+catch (e) { console.warn('resources/app 无法整体清理，将逐文件覆盖：' + e.message); }
 fs.mkdirSync(path.join(appDir, 'renderer'), { recursive: true });
 fs.mkdirSync(path.join(appDir, 'lib'), { recursive: true });
 fs.mkdirSync(path.join(appDir, 'build'), { recursive: true });
@@ -81,7 +122,7 @@ const readme = [
   '',
   '【笔记库】',
   '和网页版（实例库 / 科目速查 / 练习模式）完全独立：这里只放你自己的笔记。',
-  '· 左侧「+ 新建章节」建顶级章节，或在弹层里选「作为某章节的子分类」在章节下再建一层子分类；点章节前的三角展开/收起子分类；把鼠标移到章节或子分类上点 ＋ 可直接在它下面新建笔记。',
+  '· 左侧「+ 新建章节」建顶级章节，或在弹层里选「作为某章节的子分类」在章节下再建一层子分类；点章节前的三角展开/收起子分类；把鼠标移到章节或子分类上，右侧会出现 ＋（在它下面新建笔记）和 ×（删除分类，不删笔记：删子分类时笔记归回章节，删章节时笔记移到「未归类」）。',
   '· 每条笔记有独立的「标题」字段（编辑器最上方、草稿「存为笔记」时填写，草稿标题会自动带入）：卡片上主要展示标题，场景描述作摘要显示在下面，所属分类（如 存货 · 外购存货）以灰色小标签再放在下面；详情页大标题也是标题。',
   '· 编辑器「归属章节」下拉里按章节分组，可选到具体子分类。',
   '· 分录每一行 = 借/贷 + 科目 + 备注 + 金额。备注会显示在科目后面的灰色括号里（如 管理费用（管理不善）），也参与搜索。',

@@ -186,11 +186,13 @@ input,textarea,select{font-family:inherit;font-size:14px;color:var(--text)}
 .tree .node.active .caret{color:inherit}
 .tree .cnt{margin-left:auto;background:var(--tag-bg);color:var(--muted);font-size:10px;border-radius:10px;padding:0 6px;flex-shrink:0}
 .tree .all{font-weight:600}
-.tree .node-add{visibility:hidden;flex-shrink:0;width:16px;height:16px;line-height:14px;text-align:center;border:1px solid var(--border);border-radius:4px;font-size:12px;color:var(--muted);background:var(--input-bg)}
-.tree .node:hover .node-add{visibility:visible}
+.tree .node-add,.tree .node-del{visibility:hidden;flex-shrink:0;width:16px;height:16px;line-height:14px;text-align:center;border:1px solid var(--border);border-radius:4px;font-size:12px;color:var(--muted);background:var(--input-bg)}
+.tree .node:hover .node-add,.tree .node:hover .node-del{visibility:visible}
 .tree .node-add:hover{background:var(--primary);border-color:var(--primary);color:var(--on-primary)}
-.tree .node.active .node-add{border-color:rgba(255,255,255,.6);background:transparent;color:inherit}
+.tree .node-del:hover{background:var(--debit);border-color:var(--debit);color:#fff}
+.tree .node.active .node-add,.tree .node.active .node-del{border-color:rgba(255,255,255,.6);background:transparent;color:inherit}
 .tree .node.active .node-add:hover{background:rgba(255,255,255,.25)}
+.tree .node.active .node-del:hover{background:var(--debit);border-color:var(--debit);color:#fff}
 .chapter-view{display:flex;align-items:center;gap:8px;padding:7px 10px;border:1px dashed var(--border);border-radius:6px;background:var(--surface-2);font-size:13px}
 .chapter-view a.mini{color:var(--primary);cursor:pointer;font-size:12px;text-decoration:underline}
 

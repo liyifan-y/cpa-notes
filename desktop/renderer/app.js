@@ -162,7 +162,7 @@
     if (subjEl) { showSubjectCard(subjEl.dataset.subj); return; }
   }
   function confirmBox(msg, onOk) {
-    var layer = openModal('<div class="modal-mask"><div class="modal" style="max-width:440px"><div class="modal-body" style="padding:22px">' + esc(msg) +
+    var layer = openModal('<div class="modal-mask"><div class="modal" style="max-width:440px"><div class="modal-body" style="padding:22px;white-space:pre-wrap;line-height:1.7">' + esc(msg) +
       '</div><div class="modal-foot"><button class="btn" data-close>取消</button><button class="btn primary" id="confirmOk">确定</button></div></div></div>');
     var root = document.getElementById(MODAL_ROOTS[layer]);
     root.querySelector('#confirmOk').addEventListener('click', function () { closeModalAt(layer); onOk(); });
@@ -644,13 +644,15 @@
       tree += '<li><div class="node' + (chActive ? ' active' : '') + '" data-ch="' + ch.id + '">' +
         '<span class="caret' + (kids.length ? ' has-kids' : '') + '"' + (kids.length ? ' data-toggle="' + ch.id + '" title="展开 / 收起子分类"' : '') + '>' + (kids.length ? (isOpen ? '▾' : '▸') : '') + '</span>' +
         esc(ch.name) + '<span class="cnt">' + countNotesIn(ch.id) + '</span>' +
-        '<span class="node-add" data-newnote="1" title="在「' + esc(ch.name) + '」下新建笔记">+</span></div>';
+        '<span class="node-add" data-newnote="1" title="在「' + esc(ch.name) + '」下新建笔记">+</span>' +
+        '<span class="node-del" data-delchapter="1" title="删除章节">×</span></div>';
       if (kids.length && isOpen) {
         tree += '<ul>';
         kids.forEach(function (kp) {
           tree += '<li><div class="node' + (S.filter.kpId === kp.id ? ' active' : '') + '" data-ch="' + ch.id + '" data-kp="' + kp.id + '">' +
             '<span class="caret"></span>' + esc(kp.name) + '<span class="cnt">' + countNotesInKp(kp.id) + '</span>' +
-            '<span class="node-add" data-newnote="1" title="在「' + esc(kp.name) + '」下新建笔记">+</span></div></li>';
+            '<span class="node-add" data-newnote="1" title="在「' + esc(kp.name) + '」下新建笔记">+</span>' +
+            '<span class="node-del" data-delchapter="1" title="删除子分类">×</span></div></li>';
         });
         tree += '</ul>';
       }
@@ -659,6 +661,13 @@
     tree += '</ul>' + (S.chapters.length ? '' : '<div class="muted" style="font-size:12px;padding:10px 8px;line-height:1.8">还没有章节。点上方「+ 新建章节」建一个（如"易错题""我的总结"），再把鼠标移到章节上点 ＋ 新建笔记；章节建好后可在「+ 新建章节」里选“作为某章节的子分类”，给它加一层子分类。</div>') + '</div></div>';
     sb.innerHTML = tree;
     sb.querySelector('.tree').addEventListener('click', function (e) {
+      var delBtn = e.target.closest('[data-delchapter]');
+      if (delBtn) {
+        e.stopPropagation();
+        var dnode = delBtn.closest('.node');
+        askDeleteChapter(dnode ? (dnode.dataset.ch || '') : '', dnode ? (dnode.dataset.kp || '') : '');
+        return;
+      }
       var addBtn = e.target.closest('[data-newnote]');
       if (addBtn) {
         e.stopPropagation();
@@ -851,6 +860,43 @@
     }
     root.querySelector('#ncOk').addEventListener('click', ok);
     input.addEventListener('keydown', function (e) { if (e.key === 'Enter') ok(); });
+  }
+
+  /* ---- 删除章节 / 子分类（笔记不删，保留在上一级） ---- */
+  function askDeleteChapter(chId, kpId) {
+    if (!chId) return;
+    if (kpId) {
+      var sub = S.userChapters.filter(function (c) { return c.id === kpId; })[0];
+      if (!sub) return;
+      var pName = chapterName(chId) || '上一级';
+      var subCnt = S.notes.filter(function (n) { return n.kpId === kpId; }).length;
+      var msgSub = '删除子分类「' + sub.name + '」？\n\n' +
+        (subCnt ? '它下面的 ' + subCnt + ' 条笔记会保留，归回所属章节「' + pName + '」下（不再属于子分类）。' : '该子分类下没有笔记。');
+      confirmBox(msgSub, function () {
+        S.notes.forEach(function (n) { if (n.kpId === kpId) n.kpId = ''; });
+        S.userChapters = S.userChapters.filter(function (c) { return c.id !== kpId; });
+        rebuildChapters();
+        if (S.filter.kpId === kpId) S.filter.kpId = 'all';
+        delete S.expanded[kpId];
+        markDirty(); toast('已删除子分类「' + sub.name + '」'); renderNotesView();
+      });
+      return;
+    }
+    var ch = S.chapters.filter(function (c) { return c.id === chId; })[0];
+    if (!ch) return;
+    var kidIds = (ch.children || []).map(function (k) { return k.id; });
+    var chCnt = S.notes.filter(function (n) { return n.chapterId === chId; }).length;
+    var msgCh = '删除章节「' + ch.name + '」？\n\n' +
+      (kidIds.length ? '它下面的 ' + kidIds.length + ' 个子分类会一并删除。' : '') +
+      (chCnt ? chCnt + ' 条笔记会保留并移到「未归类」，仍可在“全部笔记”里看到。' : '该章节下没有笔记。');
+    confirmBox(msgCh, function () {
+      S.notes.forEach(function (n) { if (n.chapterId === chId) { n.chapterId = ''; n.kpId = ''; } });
+      S.userChapters = S.userChapters.filter(function (c) { return c.id !== chId && kidIds.indexOf(c.id) < 0; });
+      rebuildChapters();
+      if (S.filter.chapterId === chId) { S.filter.chapterId = 'all'; S.filter.kpId = 'all'; }
+      delete S.expanded[chId];
+      markDirty(); toast('已删除章节「' + ch.name + '」'); renderNotesView();
+    });
   }
 
   /* ============================================================

@@ -164,6 +164,35 @@ module.exports = async function ({ win, store }) {
   check('展开后子分类仍在', await js("!!document.querySelector('#sidebar .node[data-kp]')"));
   check('重载后全部笔记 2 张且卡片标题仍是「标题」字段', await js("document.querySelectorAll('.note-card').length === 2 && Array.prototype.map.call(document.querySelectorAll('.note-card .nc-title'), function (x) { return x.textContent; }).indexOf('外购原材料入账（含运费与装卸费）') >= 0"));
 
+  /* ---------- 9. 删除子分类 / 删除章节（笔记保留） ---------- */
+  await js("document.getElementById('addChapter').click(); true");
+  await sleep(250);
+  await js("(function(){ var p=document.getElementById('ncParent'); p.value='" + rootId + "'; p.dispatchEvent(new Event('change',{bubbles:true})); document.getElementById('ncName').value='临时分类'; document.getElementById('ncOk').click(); return true; })()");
+  await sleep(350);
+  const tmpSubId = await js("(function(){ var n=Array.prototype.filter.call(document.querySelectorAll('#sidebar .node[data-kp]'), function(x){return x.textContent.indexOf('临时分类')>=0;})[0]; return n ? n.dataset.kp : ''; })()");
+  check('准备：新建子分类「临时分类」可选', !!tmpSubId, tmpSubId);
+  check('章节/子分类节点都有新建 + 与删除 × 按钮', await js("!!document.querySelector('#sidebar .node[data-ch=\"" + rootId + "\"] .node-del') && !!document.querySelector('#sidebar .node[data-kp=\"" + tmpSubId + "\"] .node-del')"));
+  await js("document.querySelector('#sidebar .node[data-kp=\"" + tmpSubId + "\"] .node-del').click(); true");
+  await sleep(250);
+  const delDialog1 = await js("document.getElementById('confirmOk') ? (document.querySelector('#modalRoot').textContent || '') : ''");
+  check('删除子分类：弹确认框且说明笔记保留', delDialog1.indexOf('临时分类') >= 0 && delDialog1.indexOf('没有笔记') >= 0, delDialog1);
+  await js("document.getElementById('confirmOk').click(); true");
+  await sleep(350);
+  check('确认后子分类从侧栏消失', await js("!Array.prototype.some.call(document.querySelectorAll('#sidebar .node[data-kp]'), function(x){return x.textContent.indexOf('临时分类')>=0;})"));
+  const dAfterSub = await waitDisk(function (d) { return !d.data.userChapters.some(function (c) { return c.id === tmpSubId; }); });
+  check('子分类删除已落盘', !dAfterSub.data.userChapters.some(function (c) { return c.id === tmpSubId; }));
+
+  await js("document.querySelector('#sidebar .node[data-ch=\"" + rootId + "\"] .node-del').click(); true");
+  await sleep(250);
+  const delDialog2 = await js("document.getElementById('confirmOk') ? (document.querySelector('#modalRoot').textContent || '') : ''");
+  check('删除章节：确认框说明子分类一并删除、笔记移到未归类', delDialog2.indexOf('存货') >= 0 && delDialog2.indexOf('2 条笔记') >= 0 && delDialog2.indexOf('未归类') >= 0, delDialog2);
+  await js("document.getElementById('confirmOk').click(); true");
+  await sleep(400);
+  check('确认后章节与子分类都从侧栏消失，筛选回到全部', await js("!document.querySelector('#sidebar .node[data-ch=\"" + rootId + "\"]') && !document.querySelector('#sidebar .node[data-kp]') && !!document.querySelector('#sidebar .node[data-ch=\"all\"].active')"));
+  check('笔记没被删：仍有 2 张卡片且分类显示「未归类」', await js("document.querySelectorAll('.note-card').length === 2 && Array.prototype.every.call(document.querySelectorAll('.note-card .nc-cat'), function (x) { return x.textContent === '未归类'; })"));
+  const dAfterCh = await waitDisk(function (d) { return !d.data.userChapters.some(function (c) { return c.id === rootId || c.id === subId; }); });
+  check('落盘：章节及其子分类都删了，2 条笔记 chapterId/kpId 清空', !dAfterCh.data.userChapters.some(function (c) { return c.id === rootId || c.id === subId || c.parentId === rootId; }) && dAfterCh.data.notes.length === 2 && dAfterCh.data.notes.every(function (n) { return n.chapterId === '' && n.kpId === ''; }), { chapters: dAfterCh.data.userChapters.map(function (c) { return c.name; }), notes: dAfterCh.data.notes.map(function (n) { return { c: n.chapterId, k: n.kpId }; }) });
+
   console.log(failed ? ('\nCHAPTERS TEST FAILED: ' + failed + ' 项') : '\nCHAPTERS TEST ALL PASSED');
   return failed ? 1 : 0;
 };
