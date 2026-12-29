@@ -1,6 +1,6 @@
 # desktop/ · 会计分录笔记 桌面版源码
 
-Electron 33 绿色便携版，只包含「笔记库 + 草稿本」两个模块。
+Electron 33 绿色便携版，包含「笔记库 + 草稿本 + 练习模式」三个模块。
 
 ## 目录
 
@@ -23,6 +23,7 @@ desktop/
     run-tests.js      数据层 & 识别后处理离线单测
     live-recognize.js 用真实图片联调识别
     driver-ui.js / driver-modes.js / driver-misc.js / driver-close.js / driver-packaged.js / driver-themes.js / driver-chapters.js
+    driver-practice.js / fixture-practice.js   侧栏拖动排序 + 练习模式 UI 验证与数据夹具
     fixtures/amounts-steps.png  多步骤+金额+明细括号的识别测试图
 ```
 
@@ -58,6 +59,7 @@ CPA_DESKTOP_USERDATA=<临时 userData> CPA_DESKTOP_DATA=<临时数据文件> \
 - 打包后默认数据路径按 exe 位置推算：`<exe>/../../桌面版数据/CPA笔记数据.json`。
 - 渲染层有 3 层弹层（`#modalRoot` / `#modalRoot2` / `#modalRoot3`），用于「笔记编辑器里再开识别预览 / 确认框」的叠加。
 - 数据行结构：`{ dir, subject, remark, amount }`（`remark` 可选，旧数据没有也兼容）。
-- 笔记结构：`title`（独立标题，卡片/详情主展示）、`scenario`（场景描述，卡片摘要）、`chapterId` + `kpId`（章节 + 子分类）；`userChapters` 里顶级章节 `parentId: 'root'`，子分类 `parentId: 所属章节 id`。旧笔记没有 `title` 时显示「（未命名笔记）」，不拿 `scenario` 顶替。
+- 笔记结构：`title`（独立标题，卡片/详情主展示）、`scenario`（场景描述，卡片摘要）、`chapterId` + `kpId`（章节 + 子分类）；`userChapters` 里顶级章节 `parentId: 'root'`，子分类 `parentId: 所属章节 id`，`order` 记录侧栏拖动后的顺序（`rebuildChapters()` 按 order 排序）。旧笔记没有 `title` 时显示「（未命名笔记）」，不拿 `scenario` 顶替。
+- 练习模式：`S.view = 'practice'`；`PQ` 状态机支持 structured（结构化判分：`looseMatch` + `numEq`）与 flash（闪卡逐步揭晓）；只练有分录的笔记，掌握状态通过 `saveNote()` 回写。
 - 键盘流：Tab 借/贷 → 科目 → 备注 → 金额 → 下一行借/贷；Enter 在输入框上换下一行、在 借/贷 上跳到本科目；科目联想高亮时 Enter 只选中（`stopPropagation`）。
 - 配色：`style.css` 顶部 6 套变量块（`:root` = Light+，`[data-theme="dark|monokai|onedark|solarized-light|solarized-dark"]`），`index.html` 头部内联脚本先读 `localStorage.cpa_theme` 再加载 CSS，`app.js` 的 `initTheme()/applyTheme()` 绑定下拉框。所有颜色都用 CSS 变量，新增样式不要再写死颜色。

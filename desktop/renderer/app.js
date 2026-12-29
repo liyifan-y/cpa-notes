@@ -102,31 +102,111 @@
     return '';
   }
   // 章节树：顶级章节（parentId 为空/'root'）+ 一级子分类（parentId = 所属章节 id）
+  // 顺序取 userChapters 的 order 字段（缺省时按数组位置），支持侧栏拖拽重排
   function rebuildChapters() {
+    var rank = {};
+    S.userChapters.forEach(function (c, i) { rank[c.id] = (c.order == null ? i : c.order); });
     var roots = [], byId = {};
     S.userChapters.forEach(function (c) {
       if (!c.parentId || c.parentId === 'root') {
-        var node = { id: c.id, name: c.name, children: [] };
+        var node = { id: c.id, name: c.name, rank: rank[c.id], children: [] };
         roots.push(node); byId[c.id] = node;
       }
     });
     S.userChapters.forEach(function (c) {
       if (c.parentId && c.parentId !== 'root') {
         var parent = byId[c.parentId];
-        if (parent) { parent.children.push({ id: c.id, name: c.name }); }
+        if (parent) parent.children.push({ id: c.id, name: c.name, rank: rank[c.id] });
         else {
           // 父章节丢失时兜底成顶级章节，避免子分类「消失」
-          var orphan = { id: c.id, name: c.name, children: [] };
+          var orphan = { id: c.id, name: c.name, rank: rank[c.id], children: [] };
           roots.push(orphan); byId[c.id] = orphan;
         }
       }
     });
+    function byRank(a, b) { return a.rank - b.rank; }
+    roots.sort(byRank);
     S.chapters = roots;
+    S.chapters.forEach(function (ch) { ch.children.sort(byRank); });
     S.chapterIndex = {};
     S.chapters.forEach(function (ch) {
       S.chapterIndex[ch.id] = ch.name;
       (ch.children || []).forEach(function (kp) { S.chapterIndex[kp.id] = kp.name; });
     });
+  }
+  /* ---- 侧栏拖动排序 ---- */
+  function chapterById(id) {
+    return S.userChapters.filter(function (c) { return c.id === id; })[0] || null;
+  }
+  function chapterScopeOf(c) { return (!c.parentId || c.parentId === 'root') ? 'root' : c.parentId; }
+  function canReorderChapter(dragId, targetId) {
+    if (!dragId || !targetId || dragId === targetId) return false;
+    var a = chapterById(dragId), b = chapterById(targetId);
+    return !!(a && b && chapterScopeOf(a) === chapterScopeOf(b));
+  }
+  // 将 dragId 移到 targetId 的前面（after=false）或后面（after=true），仅限同级
+  function reorderChapter(dragId, targetId, after, toEnd) {
+    if (!canReorderChapter(dragId, targetId)) return false;
+    var from = -1;
+    S.userChapters.forEach(function (c, i) { if (c.id === dragId) from = i; });
+    if (from < 0) return false;
+    var item = S.userChapters.splice(from, 1)[0];
+    var to = -1;
+    S.userChapters.forEach(function (c, i) { if (c.id === targetId) to = i; });
+    if (to < 0) return false;
+    var pos = toEnd ? to + 1 : to + (after ? 1 : 0);
+    S.userChapters.splice(pos, 0, item);
+    S.userChapters.forEach(function (c, i) { c.order = i; });
+    rebuildChapters();
+    markDirty();
+    return true;
+  }
+  function clearDragMarks(tree) {
+    tree.querySelectorAll('.dragging,.drop-before,.drop-after').forEach(function (el) {
+      el.classList.remove('dragging', 'drop-before', 'drop-after');
+    });
+  }
+  function bindTreeDrag(tree) {
+    var dragId = null;
+    tree.addEventListener('dragstart', function (e) {
+      var node = e.target.closest ? e.target.closest('.node[data-di]') : null;
+      if (!node) { e.preventDefault(); return; }
+      dragId = node.dataset.di;
+      e.dataTransfer.effectAllowed = 'move';
+      try { e.dataTransfer.setData('text/plain', dragId); } catch (err) { /* ignore */ }
+      node.classList.add('dragging');
+    });
+    tree.addEventListener('dragover', function (e) {
+      if (!dragId) return;
+      var node = e.target.closest ? e.target.closest('.node[data-di]') : null;
+      tree.querySelectorAll('.drop-before,.drop-after').forEach(function (el) {
+        el.classList.remove('drop-before', 'drop-after');
+      });
+      if (!node || node.dataset.di === dragId || !canReorderChapter(dragId, node.dataset.di)) {
+        e.dataTransfer.dropEffect = 'none';
+        return;
+      }
+      e.preventDefault();
+      e.dataTransfer.dropEffect = 'move';
+      var rect = node.getBoundingClientRect();
+      node.classList.add(e.clientY > rect.top + rect.height / 2 ? 'drop-after' : 'drop-before');
+    });
+    tree.addEventListener('drop', function (e) {
+      if (!dragId) return;
+      var node = e.target.closest ? e.target.closest('.node[data-di]') : null;
+      var after = !!(node && node.classList.contains('drop-after'));
+      var id = dragId;
+      dragId = null;
+      clearDragMarks(tree);
+      if (node && canReorderChapter(id, node.dataset.di)) {
+        e.preventDefault();
+        if (reorderChapter(id, node.dataset.di, after)) {
+          toast('已调整目录顺序');
+          renderNotesView();
+        }
+      }
+    });
+    tree.addEventListener('dragend', function () { dragId = null; clearDragMarks(tree); });
   }
   // 笔记的所属分类展示文本：章节 +（子分类）
   function chapterPath(n, sep) {
@@ -635,13 +715,14 @@
   }
   function renderNotesView() {
     var sb = document.getElementById('sidebar');
-    var tree = '<div class="sidebar-head">我的章节<span class="mini" id="addChapter">+ 新建章节</span></div><div class="sidebar-body"><div class="tree"><ul>';
+    var tree = '<div class="sidebar-head" title="拖动条目左侧的 ⠿ 可调整章节 / 子分类顺序">我的章节<span class="mini" id="addChapter">+ 新建章节</span></div><div class="sidebar-body"><div class="tree"><ul>';
     tree += '<li><div class="node all' + (S.filter.chapterId === 'all' ? ' active' : '') + '" data-ch="all"><span class="caret"></span>全部笔记<span class="cnt">' + S.notes.length + '</span><span class="node-add" data-newnote="1" title="新建一条不归章节的笔记">+</span></div></li>';
     S.chapters.forEach(function (ch) {
       var kids = ch.children || [];
       var isOpen = !!S.expanded[ch.id];
       var chActive = S.filter.chapterId === ch.id && (!S.filter.kpId || S.filter.kpId === 'all');
-      tree += '<li><div class="node' + (chActive ? ' active' : '') + '" data-ch="' + ch.id + '">' +
+      tree += '<li><div class="node' + (chActive ? ' active' : '') + '" data-ch="' + ch.id + '" data-di="' + ch.id + '" draggable="true">' +
+        '<span class="drag-handle" title="拖动调整顺序">⠿</span>' +
         '<span class="caret' + (kids.length ? ' has-kids' : '') + '"' + (kids.length ? ' data-toggle="' + ch.id + '" title="展开 / 收起子分类"' : '') + '>' + (kids.length ? (isOpen ? '▾' : '▸') : '') + '</span>' +
         esc(ch.name) + '<span class="cnt">' + countNotesIn(ch.id) + '</span>' +
         '<span class="node-add" data-newnote="1" title="在「' + esc(ch.name) + '」下新建笔记">+</span>' +
@@ -649,7 +730,8 @@
       if (kids.length && isOpen) {
         tree += '<ul>';
         kids.forEach(function (kp) {
-          tree += '<li><div class="node' + (S.filter.kpId === kp.id ? ' active' : '') + '" data-ch="' + ch.id + '" data-kp="' + kp.id + '">' +
+          tree += '<li><div class="node' + (S.filter.kpId === kp.id ? ' active' : '') + '" data-ch="' + ch.id + '" data-kp="' + kp.id + '" data-di="' + kp.id + '" draggable="true">' +
+            '<span class="drag-handle" title="拖动调整顺序">⠿</span>' +
             '<span class="caret"></span>' + esc(kp.name) + '<span class="cnt">' + countNotesInKp(kp.id) + '</span>' +
             '<span class="node-add" data-newnote="1" title="在「' + esc(kp.name) + '」下新建笔记">+</span>' +
             '<span class="node-del" data-delchapter="1" title="删除子分类">×</span></div></li>';
@@ -660,6 +742,7 @@
     });
     tree += '</ul>' + (S.chapters.length ? '' : '<div class="muted" style="font-size:12px;padding:10px 8px;line-height:1.8">还没有章节。点上方「+ 新建章节」建一个（如"易错题""我的总结"），再把鼠标移到章节上点 ＋ 新建笔记；章节建好后可在「+ 新建章节」里选“作为某章节的子分类”，给它加一层子分类。</div>') + '</div></div>';
     sb.innerHTML = tree;
+    bindTreeDrag(sb.querySelector('.tree'));
     sb.querySelector('.tree').addEventListener('click', function (e) {
       var delBtn = e.target.closest('[data-delchapter]');
       if (delBtn) {
@@ -842,7 +925,7 @@
     function ok() {
       var name = input.value.trim(); if (!name) { toast('请输入名称', true); return; }
       var parentId = root.querySelector('#ncParent').value;
-      var node = { id: uid('ch'), name: name, parentId: parentId, user: true, lib: 'my' };
+      var node = { id: uid('ch'), name: name, parentId: parentId, user: true, lib: 'my', order: S.userChapters.length };
       S.userChapters.push(node);
       rebuildChapters();
       closeModalAt(layer);
@@ -1808,6 +1891,255 @@
   }
 
   /* ============================================================
+   * 练习模式（结构化录入判分 + 闪卡自评，掌握状态回写笔记）
+   * ============================================================ */
+  function looseMatch(input, answer) {
+    var a = normSubject(input), b = normSubject(answer);
+    if (!a || !b) return false;
+    if (a === b) return true;
+    return b.indexOf(a) >= 0 || a.indexOf(b) >= 0;
+  }
+  function numEq(a, b) {
+    var x = parseFloat(a), y = parseFloat(b);
+    if (isNaN(x) || isNaN(y)) return false;
+    return Math.abs(x - y) <= 0.01;
+  }
+  var PQ = null;       // 练习状态机
+  var PQ_mode = 'structured';
+  function practiceScope() {
+    var f = S.filter;
+    return S.notes.filter(function (n) {
+      if (f.chapterId !== 'all') {
+        if (f.kpId && f.kpId !== 'all') { if (n.kpId !== f.kpId) return false; }
+        else if (n.chapterId !== f.chapterId) return false;
+      }
+      if (f.tag !== 'all' && (n.tags || []).indexOf(f.tag) < 0) return false;
+      if (f.mastered !== 'all' && (!!n.mastered) !== (f.mastered === 'yes')) return false;
+      // 尚未填写分录的空笔记不参与练习
+      if (!(n.steps || []).some(function (st) { return st.lines && st.lines.length; })) return false;
+      return true;
+    }).map(function (n) { return n.id; });
+  }
+  function renderPracticeView() {
+    var sb = document.getElementById('sidebar');
+    sb.innerHTML = '<div class="sidebar-head">练习模式</div><div class="sidebar-body" style="padding:14px">' +
+      '<div class="muted" style="font-size:12px;line-height:1.9">题目按所选范围随机出题。<br><br>' +
+      '结构化录入：逐行填写借/贷 + 科目 + 金额，逐步判分。<br><br>' +
+      '闪卡自评：看题心里作答，逐步揭晓答案，自评会/不会。<br><br>' +
+      '判分：科目宽松匹配（「银行」可判对「银行存款」），金额允许 ±0.01。<br><br>' +
+      '答完可标记掌握状态，自动回写到笔记。</div></div>';
+    if (PQ) { renderPracticeStage(); return; }
+    var ids = practiceScope();
+    var tags = allTags();
+    var chOpts = '<option value="all">全部章节</option>';
+    S.chapters.forEach(function (ch) {
+      chOpts += '<option value="' + ch.id + '"' + (S.filter.chapterId === ch.id ? ' selected' : '') + '>' + esc(ch.name) + '</option>';
+      (ch.children || []).forEach(function (kp) {
+        chOpts += '<option value="' + kp.id + '" data-ch="' + ch.id + '"' + (S.filter.kpId === kp.id ? ' selected' : '') + '>　└ ' + esc(kp.name) + '</option>';
+      });
+    });
+    var html = '<div class="quiz-setup"><h2>练习模式</h2>';
+    html += '<div class="mode-cards">' +
+      '<div class="mode-card' + (PQ_mode === 'structured' ? ' selected' : '') + '" data-mode="structured"><div class="mc-icon">✎</div><div><b>结构化录入</b></div><div class="muted" style="font-size:12px">逐行填写借/贷 + 科目 + 金额，逐步判分</div></div>' +
+      '<div class="mode-card' + (PQ_mode === 'flash' ? ' selected' : '') + '" data-mode="flash"><div class="mc-icon">▤</div><div><b>闪卡自评</b></div><div class="muted" style="font-size:12px">看题心里作答，逐步揭晓答案，自评会/不会</div></div></div>';
+    html += '<div class="form-row"><label>选题范围</label><select id="pChapter">' + chOpts + '</select></div>';
+    html += '<div class="row2"><div class="form-row"><label>标签</label><select id="pTag"><option value="all">全部</option>' +
+      tags.map(function (t) { return '<option' + (S.filter.tag === t ? ' selected' : '') + '>' + esc(t) + '</option>'; }).join('') + '</select></div>' +
+      '<div class="form-row"><label>掌握度</label><select id="pMastered"><option value="all">全部</option>' +
+      '<option value="no"' + (S.filter.mastered === 'no' ? ' selected' : '') + '>仅未掌握</option>' +
+      '<option value="yes"' + (S.filter.mastered === 'yes' ? ' selected' : '') + '>仅已掌握</option></select></div></div>';
+    html += '<div class="form-row"><label><input type="checkbox" id="pHint" checked> 闪卡先显示记忆提示语</label></div>';
+    html += '<div><span class="muted">当前范围共 <b id="pCount">' + ids.length + '</b> 条可练习笔记</span></div>';
+    html += '<div style="margin-top:14px;text-align:right"><button class="btn primary" id="startPractice">开始练习</button></div></div>';
+    var c = document.getElementById('content');
+    c.innerHTML = html;
+    var sel = document.getElementById('pChapter');
+    function refreshCount() {
+      var opt = sel.selectedOptions[0];
+      if (opt && opt.dataset.ch) { S.filter.chapterId = opt.dataset.ch; S.filter.kpId = opt.value; }
+      else { S.filter.chapterId = sel.value; S.filter.kpId = 'all'; }
+      S.filter.tag = document.getElementById('pTag').value;
+      S.filter.mastered = document.getElementById('pMastered').value;
+      document.getElementById('pCount').textContent = practiceScope().length;
+    }
+    ['pChapter', 'pTag', 'pMastered'].forEach(function (id) { document.getElementById(id).addEventListener('change', refreshCount); });
+    c.querySelectorAll('.mode-card').forEach(function (mc) {
+      mc.addEventListener('click', function () {
+        c.querySelectorAll('.mode-card').forEach(function (x) { x.classList.remove('selected'); });
+        mc.classList.add('selected'); PQ_mode = mc.dataset.mode;
+      });
+    });
+    document.getElementById('startPractice').addEventListener('click', function () {
+      refreshCount();
+      var list = practiceScope();
+      if (!list.length) { toast('该范围没有可练习的笔记', true); return; }
+      list = list.slice().sort(function () { return Math.random() - 0.5; });
+      PQ = { mode: PQ_mode, ids: list, idx: 0, stepIdx: 0, showHintFirst: document.getElementById('pHint').checked, revealed: 0, doneThrough: 0, results: [] };
+      renderPracticeStage();
+    });
+  }
+  function curNote() { return PQ ? noteById(PQ.ids[PQ.idx]) : null; }
+  function renderPracticeStage() {
+    var c = document.getElementById('content');
+    var n = curNote();
+    if (!n) { PQ = null; renderPracticeView(); return; }
+    var total = PQ.ids.length;
+    var html = '<div class="quiz-progress"><span>第 <b>' + (PQ.idx + 1) + '</b> / ' + total + ' 题</span><span>模式：' +
+      (PQ.mode === 'structured' ? '结构化录入' : '闪卡自评') + '</span><button class="btn sm" id="pqExit">退出练习</button></div>';
+    html += '<div class="quiz-q"><div class="muted" style="font-size:12px;margin-bottom:4px">' + esc(chapterPath(n)) + '</div>' +
+      '<div style="font-size:15px;font-weight:600;color:var(--primary-dark);margin-bottom:4px">' + esc(noteTitleInfo(n).text) + '</div>' +
+      (n.scenario ? '<div class="muted" style="font-size:13px;white-space:pre-wrap">' + esc(n.scenario) + '</div>' : '');
+    if (PQ.mode === 'flash' && PQ.showHintFirst && n.memoryHint) html += '<div class="hint" style="margin-top:10px">提示：' + esc(n.memoryHint) + '</div>';
+    html += '</div>';
+    if (PQ.mode === 'structured') html += renderStructuredStep(n);
+    else html += renderFlashStep(n);
+    var through = PQ.mode === 'structured' ? (PQ.doneThrough || 0) : (PQ.revealed || 0);
+    var note = PQ.mode === 'structured' ? '已提交的步骤计入，本步提交后自动累计' : '已揭晓的步骤计入';
+    c.innerHTML = '<div class="quiz-stage work-layout"><div class="work-main">' + html + '</div>' +
+      '<div class="work-side">' + tPanelHtml({ steps: n.steps, throughCount: through, note: note }) + '</div></div>';
+    var ex = document.getElementById('pqExit');
+    if (ex) ex.addEventListener('click', function () { PQ = null; renderPracticeView(); });
+    bindLineKeys(document.querySelector('.quiz-stage'));
+    if (PQ.mode === 'structured') bindStructured(n); else bindFlash(n);
+    bindTPanel(function () { var nn = curNote(); return nn ? nn.steps : []; },
+      function () { return PQ ? (PQ.mode === 'structured' ? (PQ.doneThrough || 0) : (PQ.revealed || 0)) : 0; });
+  }
+  function renderStructuredStep(n) {
+    var si = PQ.stepIdx, st = n.steps[si];
+    var html = '<div class="quiz-q"><div style="font-weight:600;color:var(--primary-dark);margin-bottom:8px">步骤 ' + (si + 1) + ' / ' + n.steps.length + (st.title ? '：' + esc(st.title) : '') + '</div>';
+    html += '<div id="stepLines">' + lineEditorHtml({ dir: '借', subject: '', remark: '', amount: '' }) + '</div>';
+    html += '<button class="btn sm" id="pqAddLine">+ 增加一行</button>';
+    html += '<div id="stepResult" style="margin-top:10px"></div>';
+    html += '<div style="margin-top:12px"><button class="btn primary" id="pqSubmitStep">提交本步</button> <button class="btn" id="pqShowAnswer">看答案</button></div>';
+    html += '<div class="muted" style="font-size:12px;margin-top:8px">Tab：借/贷 → 科目 → 备注 → 金额 → 下一行</div></div>';
+    return html;
+  }
+  function bindStructured(n) {
+    var scope = document.querySelector('.quiz-stage');
+    bindSubjectAutocomplete(scope);
+    document.getElementById('pqAddLine').addEventListener('click', function () {
+      document.getElementById('stepLines').insertAdjacentHTML('beforeend', lineEditorHtml({ dir: '借', subject: '', remark: '', amount: '' }));
+      bindSubjectAutocomplete(document.getElementById('stepLines'));
+    });
+    document.getElementById('pqShowAnswer').addEventListener('click', function () {
+      document.getElementById('stepResult').innerHTML = '<div style="color:var(--warn)">正确答案：</div>' + renderStepTable(n.steps[PQ.stepIdx]);
+    });
+    document.getElementById('pqSubmitStep').addEventListener('click', function () {
+      var st = n.steps[PQ.stepIdx];
+      var userLines = [];
+      document.querySelectorAll('#stepLines .line-editor').forEach(function (le) {
+        var dir = le.querySelector('[data-dir]').value;
+        var subj = le.querySelector('[data-subject]').value.trim();
+        var amt = le.querySelector('[data-amount]').value.trim();
+        if (subj) userLines.push({ dir: dir, subject: subj, amount: amt === '' ? null : parseFloat(amt) });
+      });
+      var res = gradeStep(st, userLines);
+      PQ.results.push({ noteId: n.id, stepIdx: PQ.stepIdx, score: res.score, matched: res.matched, total: res.total });
+      PQ.doneThrough = PQ.stepIdx + 1;
+      refreshTBody(n.steps, PQ.doneThrough);
+      var sr = document.getElementById('stepResult');
+      sr.innerHTML = '<div style="font-weight:600;margin-bottom:6px">本步得分：' + Math.round(res.score * 100) + '%（' + res.matched + '/' + res.total + ' 行正确）</div>';
+      sr.innerHTML += renderGradedStep(st, userLines, res);
+      if (PQ.stepIdx < n.steps.length - 1) {
+        sr.innerHTML += '<div style="margin-top:10px"><button class="btn primary" id="pqNextStep">下一步</button></div>';
+        document.getElementById('pqNextStep').addEventListener('click', function () { PQ.stepIdx++; renderPracticeStage(); });
+      } else {
+        var noteRes = PQ.results.filter(function (r) { return r.noteId === n.id; });
+        var avg = noteRes.reduce(function (a, b) { return a + b.score; }, 0) / noteRes.length;
+        sr.innerHTML += '<div style="margin-top:14px;padding-top:10px;border-top:1px dashed var(--border)"><b>本题总分：' + Math.round(avg * 100) + '%</b></div>';
+        sr.innerHTML += avg >= 0.9 ? '<div class="pass" style="margin-top:4px">全部正确！可标记为已掌握</div>' : '<div class="fail" style="margin-top:4px">存在错误，建议复习后重练</div>';
+        sr.innerHTML += '<div style="margin-top:10px;display:flex;gap:8px"><button class="btn primary" id="pqMasterYes">标记已掌握</button><button class="btn" id="pqMasterNo">标记未掌握</button><button class="btn" id="pqNext">下一题 →</button></div>';
+        document.getElementById('pqMasterYes').addEventListener('click', function () { n.mastered = true; saveNote(n); toast('已标记为已掌握'); });
+        document.getElementById('pqMasterNo').addEventListener('click', function () { n.mastered = false; saveNote(n); toast('已标记为未掌握'); });
+        document.getElementById('pqNext').addEventListener('click', nextQuestion);
+      }
+    });
+  }
+  function gradeStep(answerStep, userLines) {
+    var ans = (answerStep.lines || []).slice();
+    var used = ans.map(function () { return false; });
+    var matched = 0;
+    (userLines || []).forEach(function (ul) {
+      for (var i = 0; i < ans.length; i++) {
+        if (used[i]) continue;
+        if (ans[i].dir === ul.dir && looseMatch(ul.subject, ans[i].subject) && numEq(ul.amount, ans[i].amount)) {
+          used[i] = true; matched++; break;
+        }
+      }
+    });
+    return { matched: matched, total: ans.length, score: ans.length ? matched / ans.length : 0, used: used };
+  }
+  function renderGradedStep(answerStep, userLines, res) {
+    var h = '<table class="entry-tbl"><thead><tr><th style="width:60px">结果</th><th style="width:60px">借/贷</th><th>你的答案</th><th style="width:100px">金额</th><th>正确答案</th></tr></thead><tbody>';
+    var max = Math.max((userLines || []).length, (answerStep.lines || []).length);
+    for (var i = 0; i < max; i++) {
+      var ul = (userLines || [])[i], al = (answerStep.lines || [])[i];
+      var correct = ul && al && ul.dir === al.dir && looseMatch(ul.subject, al.subject) && numEq(ul.amount, al.amount);
+      h += '<tr><td>' + (correct ? '<span class="pass">✓</span>' : '<span class="fail">✗</span>') + '</td>';
+      h += '<td>' + (ul ? esc(ul.dir) : '') + '</td>';
+      h += '<td>' + (ul ? esc(ul.subject) : '') + '</td>';
+      h += '<td class="amt">' + (ul && ul.amount != null ? esc(ul.amount) : '') + '</td>';
+      h += '<td>' + (al ? '<span class="' + (al.dir === '借' ? 'dir-debit' : 'dir-credit') + '">' + esc(al.dir) + '</span> ' + subjectClickableHtml(al.subject) + (al.amount != null ? ' ' + esc(al.amount) : '') : '') + '</td></tr>';
+    }
+    return h + '</tbody></table>';
+  }
+  function renderStepTable(st) {
+    var h = '<table class="entry-tbl"><thead><tr><th style="width:70px">借/贷</th><th>科目</th><th style="width:110px">金额（万元）</th></tr></thead><tbody>';
+    (st.lines || []).forEach(function (l) {
+      h += '<tr><td class="' + (l.dir === '借' ? 'dir-debit' : 'dir-credit') + '">' + esc(l.dir) + '</td><td>' + subjectClickableHtml(l.subject) + '</td><td class="amt">' + (l.amount == null ? '' : esc(l.amount)) + '</td></tr>';
+    });
+    return h + '</tbody></table>';
+  }
+  function renderFlashStep(n) {
+    var total = n.steps.length;
+    var html = '<div class="quiz-q">';
+    html += '<div class="muted" style="font-size:12px;margin-bottom:6px">共 ' + total + ' 步分录。心里作答后，逐一点击揭晓。</div>';
+    for (var i = 0; i < total; i++) {
+      if (i < PQ.revealed) {
+        html += '<div class="step-block"><div class="step-title">步骤 ' + (i + 1) + (n.steps[i].title ? '：' + esc(n.steps[i].title) : '') + '</div>' + renderStepTable(n.steps[i]) + '</div>';
+      } else {
+        html += '<div class="step-block" style="border-style:dashed;opacity:.7"><div class="step-title">步骤 ' + (i + 1) + (n.steps[i].title ? '：' + esc(n.steps[i].title) : '') + ' <span class="muted">（未揭晓）</span></div></div>';
+      }
+    }
+    if (PQ.revealed < total) {
+      html += '<div><button class="btn primary reveal-btn" id="pqReveal">揭晓第 ' + (PQ.revealed + 1) + ' 步</button></div>';
+    } else {
+      html += '<div style="margin-top:14px;padding-top:10px;border-top:1px dashed var(--border)"><b>全部答案已揭晓，请自评：</b>';
+      html += '<div style="margin-top:10px;display:flex;gap:10px"><button class="btn primary" id="pqKnow">会了 ✓</button><button class="btn danger" id="pqDontKnow">不会 ✗</button><button class="btn" id="pqNext2">下一题 →</button></div></div>';
+    }
+    return html + '</div>';
+  }
+  function bindFlash(n) {
+    var rv = document.getElementById('pqReveal');
+    if (rv) rv.addEventListener('click', function () { PQ.revealed++; renderPracticeStage(); });
+    var k = document.getElementById('pqKnow');
+    if (k) k.addEventListener('click', function () { n.mastered = true; saveNote(n); toast('已标记为已掌握'); nextQuestion(); });
+    var dk = document.getElementById('pqDontKnow');
+    if (dk) dk.addEventListener('click', function () { n.mastered = false; saveNote(n); toast('已标记为未掌握，建议复习'); nextQuestion(); });
+    var nx = document.getElementById('pqNext2');
+    if (nx) nx.addEventListener('click', nextQuestion);
+  }
+  function nextQuestion() {
+    if (PQ.idx < PQ.ids.length - 1) {
+      PQ.idx++; PQ.stepIdx = 0; PQ.revealed = 0; PQ.doneThrough = 0;
+      renderPracticeStage();
+      return;
+    }
+    var c = document.getElementById('content');
+    var total = PQ.results.length ? PQ.results.reduce(function (a, b) { return a + b.score; }, 0) / PQ.results.length : 0;
+    var html = '<div class="quiz-setup" style="text-align:center"><h2>练习完成</h2>';
+    html += '<div style="font-size:36px;font-weight:700;color:var(--primary)">' + (PQ.results.length ? Math.round(total * 100) + '%' : '—') + '</div>';
+    html += '<div class="muted">共练习 ' + PQ.ids.length + ' 条笔记' + (PQ.results.length ? '' : '（闪卡模式由你自评掌握度）') + '</div>';
+    html += '<div style="margin-top:16px"><button class="btn primary" id="pqAgain">再来一组</button> <button class="btn" id="pqBack">返回笔记库</button></div></div>';
+    c.innerHTML = html;
+    document.getElementById('pqAgain').addEventListener('click', function () { PQ = null; renderPracticeView(); });
+    document.getElementById('pqBack').addEventListener('click', function () {
+      PQ = null; S.view = 'notes'; renderNavActive(); renderNotesView();
+    });
+    PQ = null;
+  }
+
+  /* ============================================================
    * 顶栏 / 启动
    * ============================================================ */
   /* ---- 配色主题（VSCode 风格，可切换） ---- */
@@ -1836,7 +2168,9 @@
     return MODAL_ROOTS.some(function (id) { var el = document.getElementById(id); return el && el.innerHTML.trim().length > 0; });
   }
   function render() {
-    if (S.view === 'drafts') renderDraftsView(); else renderNotesView();
+    if (S.view === 'practice') renderPracticeView();
+    else if (S.view === 'drafts') renderDraftsView();
+    else renderNotesView();
   }
   function bindTopbar() {
     initTheme();
@@ -1845,6 +2179,7 @@
       if (draftFlush) { try { draftFlush(); } catch (err) { /* ignore */ } }
       S.view = b.dataset.view;
       S.selectedNoteId = null;
+      PQ = null;
       renderNavActive();
       render();
     });

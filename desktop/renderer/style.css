@@ -193,6 +193,14 @@ input,textarea,select{font-family:inherit;font-size:14px;color:var(--text)}
 .tree .node.active .node-add,.tree .node.active .node-del{border-color:rgba(255,255,255,.6);background:transparent;color:inherit}
 .tree .node.active .node-add:hover{background:rgba(255,255,255,.25)}
 .tree .node.active .node-del:hover{background:var(--debit);border-color:var(--debit);color:#fff}
+/* 拖动排序 */
+.tree .node[draggable="true"]{cursor:grab}
+.tree .node.dragging{opacity:.45;cursor:grabbing}
+.tree .drag-handle{visibility:hidden;flex-shrink:0;width:12px;text-align:center;color:var(--muted);font-size:12px;cursor:grab;line-height:1}
+.tree .node:hover .drag-handle{visibility:visible}
+.tree .node.active .drag-handle{color:inherit}
+.tree .node.drop-before{box-shadow:inset 0 2px 0 var(--primary)}
+.tree .node.drop-after{box-shadow:inset 0 -2px 0 var(--primary)}
 .chapter-view{display:flex;align-items:center;gap:8px;padding:7px 10px;border:1px dashed var(--border);border-radius:6px;background:var(--surface-2);font-size:13px}
 .chapter-view a.mini{color:var(--primary);cursor:pointer;font-size:12px;text-decoration:underline}
 
@@ -380,6 +388,21 @@ input,textarea,select{font-family:inherit;font-size:14px;color:var(--text)}
   .work-side{position:static;max-height:none;order:2}
   .work-main{order:1}
 }
+
+/* ===== 练习模式（结构化录入 / 闪卡自评） ===== */
+.quiz-setup{max-width:660px;margin:0 auto;background:var(--panel);border:1px solid var(--border);border-radius:var(--radius);padding:22px;box-shadow:var(--shadow)}
+.quiz-setup h2{margin:0 0 12px;color:var(--primary-dark)}
+.mode-cards{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin:14px 0}
+.mode-card{border:2px solid var(--border);border-radius:8px;padding:16px;cursor:pointer;text-align:center}
+.mode-card:hover{border-color:var(--primary)}
+.mode-card.selected{border-color:var(--primary);background:var(--primary-soft)}
+.mode-card .mc-icon{font-size:26px;margin-bottom:6px;color:var(--primary-dark);line-height:1}
+.quiz-progress{display:flex;justify-content:space-between;align-items:center;color:var(--muted);font-size:12.5px;margin-bottom:10px;gap:10px}
+.quiz-q{background:var(--panel);border:1px solid var(--border);border-radius:var(--radius);padding:18px 20px;box-shadow:var(--shadow);margin-bottom:12px}
+.quiz-q .hint,.hint{background:var(--accent-soft);border:1px dashed var(--accent);color:var(--accent);border-radius:6px;padding:8px 12px;font-size:13px}
+.pass{color:var(--credit);font-weight:600}
+.fail{color:var(--debit);font-weight:600}
+.reveal-btn{margin-top:8px}
 
 /* ===== Toast（支持「撤销」按钮） ===== */
 .toast{position:fixed;bottom:24px;left:50%;transform:translateX(-50%);background:var(--toast-bg);color:var(--toast-fg);padding:10px 16px;border-radius:8px;z-index:120;font-size:13px;opacity:0;transition:opacity .2s;pointer-events:none;display:flex;align-items:center;gap:10px;max-width:80vw;box-shadow:0 4px 16px rgba(0,0,0,.25)}
