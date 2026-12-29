@@ -58,6 +58,7 @@ module.exports = async function ({ app, win, store }) {
   await js("document.getElementById('btnNewNote').click(); true");
   await waitFor("!!document.getElementById('saveNote')", 4000);
   check('新建笔记：归属章节自动带入当前选中的「存货」', (await js("document.getElementById('chLabel').textContent")) === '存货');
+  await setv('#eTitle', '存货盘亏转销');
   await setv('#eScenario', '存货盘亏：管理不善导致');
   await js(`(function () {
     function setv(el, v) { el.value = v; el.dispatchEvent(new Event('input', { bubbles: true })); }
@@ -72,6 +73,7 @@ module.exports = async function ({ app, win, store }) {
   await js("document.getElementById('saveNote').click(); true");
   await sleep(400);
   check('保存后进入详情且显示备注', await waitFor("!!document.querySelector('.detail')", 4000) && (await js("Array.prototype.map.call(document.querySelectorAll('.line-remark'), function(e){return e.textContent;}).join('|')")).indexOf('管理不善') >= 0);
+  check('详情标题 = 独立「标题」字段，分类在 meta 里次要展示', (await js("document.querySelector('.detail h2').textContent")) === '存货盘亏转销' && (await js("document.querySelector('.detail .meta .cat-badge').textContent")) === '存货');
   const disk1 = await waitDisk(function (d) { return d.data.notes.length === 1; });
   const note0Id = disk1.data.notes[0] ? disk1.data.notes[0].id : '';
   check('笔记落盘：章节=ch、行备注=管理不善、金额=12', disk1.data.notes.length === 1 && disk1.data.notes[0].chapterId === disk1.data.userChapters[0].id && disk1.data.notes[0].steps[0].lines[0].remark === '管理不善' && disk1.data.notes[0].steps[0].lines[0].amount === 12, disk1.data.notes[0]);
@@ -115,7 +117,8 @@ module.exports = async function ({ app, win, store }) {
     await js("document.querySelector('#modalRoot2 #recNew').click(); true");
     await sleep(400);
     check('插入后回到编辑器，分录步骤区新增 5 行', await js("document.querySelectorAll('#stepsArea .line-editor').length === 7 && !!document.getElementById('saveNote')"));
-    await setv('#eScenario', '存货盘亏（截图识别录入）');
+    await setv('#eTitle', '存货盘亏（截图识别录入）');
+    await setv('#eScenario', '存货盘亏：批准后转销，含残料入库与保险赔款');
     await js("document.getElementById('saveNote').click(); true");
     await sleep(450);
     check('保存识别录入的笔记并进入详情', await waitFor("!!document.querySelector('.detail')", 4000));

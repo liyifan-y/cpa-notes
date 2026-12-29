@@ -206,9 +206,12 @@ module.exports = async function ({ app, win, store }) {
   await sleep(300);
   check('「存为笔记」弹层出现', await js("!!document.getElementById('dtOk')"));
   await js("(function(){ var t=document.getElementById('dtScene'); t.value='固定资产/存货盘亏处理'; return true; })()");
+  const dtTitle0 = await js("document.getElementById('dtTitle').value");
+  await js("(function(){ var t=document.getElementById('dtTitle'); if (!t.value.trim()) t.value='存货盘亏处理'; return true; })()");
   await js("document.getElementById('dtOk').click(); true");
   await sleep(450);
   check('跳转到笔记详情', await waitFor("document.querySelector('.detail')", 4000));
+  check('详情标题 = 笔记标题字段，场景描述另起一段', (await js("document.querySelector('.detail h2').textContent")) === '存货盘亏处理' && (await js("(document.querySelector('.detail .scene') || {}).textContent || ''")).indexOf('固定资产/存货盘亏处理') >= 0);
   const detail = await js("({remarks: Array.prototype.map.call(document.querySelectorAll('.detail .line-remark'), function (e) { return e.textContent; }), text: document.querySelector('.detail').textContent})");
   check('详情页显示行备注「管理不善」', detail.remarks.indexOf('管理不善') >= 0, detail.remarks);
   await shot('08-note-detail');
@@ -219,6 +222,8 @@ module.exports = async function ({ app, win, store }) {
   await js(`(function(){ var s=document.getElementById('searchBox'); s.value='管理不善'; s.dispatchEvent(new Event('input',{bubbles:true})); s.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true})); return true; })()`);
   await sleep(300);
   check('搜索「管理不善」命中该笔记', await js("document.querySelectorAll('.note-card').length === 1"));
+  const cardUi = await js("({t: document.querySelector('.note-card .nc-title').textContent, sc: (document.querySelector('.note-card .nc-scene') || {}).textContent, cat: document.querySelector('.note-card .nc-cat').textContent})");
+  check('卡片：标题为主、场景为摘要、分类在下方', cardUi.t === '存货盘亏处理' && (cardUi.sc || '').indexOf('固定资产/存货盘亏处理') >= 0 && cardUi.cat === '未归类', cardUi);
   await js(`(function(){ var s=document.getElementById('searchBox'); s.value=''; s.dispatchEvent(new Event('input',{bubbles:true})); s.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true})); return true; })()`);
   await sleep(250);
 

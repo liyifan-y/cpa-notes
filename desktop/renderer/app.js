@@ -9,13 +9,14 @@
   var S = {
     notes: [],          // 我的笔记（lib = my）
     subjects: [],
-    userChapters: [],   // 我的一级章节（flat）
-    chapters: [],       // 派生：章节列表
-    chapterIndex: {},   // id -> name
+    userChapters: [],   // 我的章节 / 子分类（顶级 parentId='root'；子分类 parentId=所属章节 id）
+    chapters: [],       // 派生：章节树（含 children 子分类）
+    chapterIndex: {},   // id -> name（章节与子分类都在内）
+    expanded: {},       // 章节展开状态：id -> true
     drafts: [],
     draftId: null,
     view: 'notes',      // notes | drafts
-    filter: { chapterId: 'all', tag: 'all', mastered: 'all', q: '' },
+    filter: { chapterId: 'all', kpId: 'all', tag: 'all', mastered: 'all', q: '' },
     selectedNoteId: null,
     editingId: null,
     newTarget: null,
@@ -100,10 +101,39 @@
     if (S.chapterIndex && S.chapterIndex[id]) return S.chapterIndex[id];
     return '';
   }
+  // 章节树：顶级章节（parentId 为空/'root'）+ 一级子分类（parentId = 所属章节 id）
   function rebuildChapters() {
-    S.chapters = S.userChapters.map(function (c) { return { id: c.id, name: c.name, children: [] }; });
+    var roots = [], byId = {};
+    S.userChapters.forEach(function (c) {
+      if (!c.parentId || c.parentId === 'root') {
+        var node = { id: c.id, name: c.name, children: [] };
+        roots.push(node); byId[c.id] = node;
+      }
+    });
+    S.userChapters.forEach(function (c) {
+      if (c.parentId && c.parentId !== 'root') {
+        var parent = byId[c.parentId];
+        if (parent) { parent.children.push({ id: c.id, name: c.name }); }
+        else {
+          // 父章节丢失时兜底成顶级章节，避免子分类「消失」
+          var orphan = { id: c.id, name: c.name, children: [] };
+          roots.push(orphan); byId[c.id] = orphan;
+        }
+      }
+    });
+    S.chapters = roots;
     S.chapterIndex = {};
-    S.chapters.forEach(function (ch) { S.chapterIndex[ch.id] = ch.name; });
+    S.chapters.forEach(function (ch) {
+      S.chapterIndex[ch.id] = ch.name;
+      (ch.children || []).forEach(function (kp) { S.chapterIndex[kp.id] = kp.name; });
+    });
+  }
+  // 笔记的所属分类展示文本：章节 +（子分类）
+  function chapterPath(n, sep) {
+    if (!n || !n.chapterId) return '未归类';
+    var s = chapterName(n.chapterId) || '未归类';
+    if (n.kpId) { var k = chapterName(n.kpId); if (k) s += (sep || ' · ') + k; }
+    return s;
   }
 
   /* ============================================================
@@ -582,11 +612,14 @@
   function filteredNotes() {
     var f = S.filter, q = (f.q || '').trim().toLowerCase();
     return S.notes.filter(function (n) {
-      if (f.chapterId !== 'all' && n.chapterId !== f.chapterId) return false;
+      if (f.chapterId !== 'all') {
+        if (f.kpId && f.kpId !== 'all') { if (n.kpId !== f.kpId) return false; }
+        else if (n.chapterId !== f.chapterId) return false;
+      }
       if (f.tag !== 'all' && (n.tags || []).indexOf(f.tag) < 0) return false;
       if (f.mastered !== 'all' && (!!n.mastered) !== (f.mastered === 'yes')) return false;
       if (q) {
-        var hay = ((n.scenario || '') + ' ' + (n.remark || '') + ' ' + (n.steps || []).map(function (st) {
+        var hay = ((n.title || '') + ' ' + (n.scenario || '') + ' ' + (n.remark || '') + ' ' + (n.steps || []).map(function (st) {
           return (st.title || '') + ' ' + (st.lines || []).map(function (l) { return (l.subject || '') + ' ' + (l.remark || ''); }).join(' ');
         }).join(' ')).toLowerCase();
         if (hay.indexOf(q) < 0 && window.toPinyinInitials(hay).indexOf(q) < 0) return false;
@@ -597,27 +630,53 @@
   function countNotesIn(chapterId) {
     return S.notes.filter(function (n) { return chapterId === 'all' || n.chapterId === chapterId; }).length;
   }
+  function countNotesInKp(kpId) {
+    return S.notes.filter(function (n) { return n.kpId === kpId; }).length;
+  }
   function renderNotesView() {
     var sb = document.getElementById('sidebar');
     var tree = '<div class="sidebar-head">我的章节<span class="mini" id="addChapter">+ 新建章节</span></div><div class="sidebar-body"><div class="tree"><ul>';
     tree += '<li><div class="node all' + (S.filter.chapterId === 'all' ? ' active' : '') + '" data-ch="all"><span class="caret"></span>全部笔记<span class="cnt">' + S.notes.length + '</span><span class="node-add" data-newnote="1" title="新建一条不归章节的笔记">+</span></div></li>';
     S.chapters.forEach(function (ch) {
-      tree += '<li><div class="node' + (S.filter.chapterId === ch.id ? ' active' : '') + '" data-ch="' + ch.id + '">' +
-        '<span class="caret"></span>' + esc(ch.name) + '<span class="cnt">' + countNotesIn(ch.id) + '</span>' +
-        '<span class="node-add" data-newnote="1" title="在「' + esc(ch.name) + '」下新建笔记">+</span></div></li>';
+      var kids = ch.children || [];
+      var isOpen = !!S.expanded[ch.id];
+      var chActive = S.filter.chapterId === ch.id && (!S.filter.kpId || S.filter.kpId === 'all');
+      tree += '<li><div class="node' + (chActive ? ' active' : '') + '" data-ch="' + ch.id + '">' +
+        '<span class="caret' + (kids.length ? ' has-kids' : '') + '"' + (kids.length ? ' data-toggle="' + ch.id + '" title="展开 / 收起子分类"' : '') + '>' + (kids.length ? (isOpen ? '▾' : '▸') : '') + '</span>' +
+        esc(ch.name) + '<span class="cnt">' + countNotesIn(ch.id) + '</span>' +
+        '<span class="node-add" data-newnote="1" title="在「' + esc(ch.name) + '」下新建笔记">+</span></div>';
+      if (kids.length && isOpen) {
+        tree += '<ul>';
+        kids.forEach(function (kp) {
+          tree += '<li><div class="node' + (S.filter.kpId === kp.id ? ' active' : '') + '" data-ch="' + ch.id + '" data-kp="' + kp.id + '">' +
+            '<span class="caret"></span>' + esc(kp.name) + '<span class="cnt">' + countNotesInKp(kp.id) + '</span>' +
+            '<span class="node-add" data-newnote="1" title="在「' + esc(kp.name) + '」下新建笔记">+</span></div></li>';
+        });
+        tree += '</ul>';
+      }
+      tree += '</li>';
     });
-    tree += '</ul>' + (S.chapters.length ? '' : '<div class="muted" style="font-size:12px;padding:10px 8px;line-height:1.8">还没有章节。点上方「+ 新建章节」建一个（如"易错题""我的总结"），再把鼠标移到章节上点 ＋ 新建笔记。</div>') + '</div></div>';
+    tree += '</ul>' + (S.chapters.length ? '' : '<div class="muted" style="font-size:12px;padding:10px 8px;line-height:1.8">还没有章节。点上方「+ 新建章节」建一个（如"易错题""我的总结"），再把鼠标移到章节上点 ＋ 新建笔记；章节建好后可在「+ 新建章节」里选“作为某章节的子分类”，给它加一层子分类。</div>') + '</div></div>';
     sb.innerHTML = tree;
     sb.querySelector('.tree').addEventListener('click', function (e) {
       var addBtn = e.target.closest('[data-newnote]');
       if (addBtn) {
         e.stopPropagation();
         var nd = addBtn.closest('.node');
-        S.newTarget = { chapterId: nd.dataset.ch === 'all' ? '' : nd.dataset.ch };
+        S.newTarget = { chapterId: nd.dataset.ch === 'all' ? '' : nd.dataset.ch, kpId: nd.dataset.kp || '' };
         S.editingId = null; openNoteEditor(); return;
       }
+      var toggle = e.target.closest('[data-toggle]');
+      if (toggle) {
+        var tid = toggle.dataset.toggle;
+        S.expanded[tid] = !S.expanded[tid];
+        renderNotesView(); return;
+      }
       var node = e.target.closest('.node'); if (!node) return;
-      S.filter.chapterId = node.dataset.ch || 'all';
+      var chId = node.dataset.ch || 'all';
+      S.filter.chapterId = chId;
+      S.filter.kpId = node.dataset.kp || 'all';
+      if (chId !== 'all') S.expanded[chId] = true; // 选中章节自动展开，露出子分类
       S.selectedNoteId = null;
       renderNotesView();
     });
@@ -655,7 +714,10 @@
     }
     document.getElementById('fMastered').addEventListener('change', function (e) { S.filter.mastered = e.target.value; renderNotesView(); });
     document.getElementById('btnNewNote').addEventListener('click', function () {
-      S.newTarget = { chapterId: S.filter.chapterId === 'all' ? '' : S.filter.chapterId };
+      S.newTarget = {
+        chapterId: S.filter.chapterId === 'all' ? '' : S.filter.chapterId,
+        kpId: (S.filter.kpId && S.filter.kpId !== 'all') ? S.filter.kpId : ''
+      };
       S.editingId = null; openNoteEditor();
     });
     c.querySelectorAll('.chip[data-tag]').forEach(function (el) {
@@ -665,23 +727,41 @@
       el.addEventListener('click', function () { S.selectedNoteId = el.dataset.id; renderNotesView(); });
     });
   }
+  // 笔记显示标题：独立「标题」字段；旧笔记没有标题时，用场景描述首行截断兜底（不落盘，仅展示）
+  function noteTitleInfo(n) {
+    var t = (n && n.title ? String(n.title) : '').trim();
+    if (t) return { text: t, derived: false };
+    var sc = String((n && n.scenario) || '').trim();
+    if (sc) {
+      var first = sc.split(/\r?\n/)[0].trim();
+      var short = first.length > 26 ? first.slice(0, 26) + '…' : first;
+      return { text: short, derived: true };
+    }
+    return { text: (n && n.steps && n.steps.length) ? '（未命名笔记）' : '（空笔记，待补充）', derived: false };
+  }
+  // 笔记卡片：标题作为首要展示，场景描述作摘要，所属分类次要展示（小标签）
   function renderNoteCard(n) {
-    var chName = n.chapterId ? chapterName(n.chapterId) : '未归类';
+    var cat = chapterPath(n, ' · ');
+    var title = (n.title || '').trim();
+    var ti = noteTitleInfo(n);
     var tags = (n.tags || []).slice(0, 4).map(function (t) { return '<span class="badge b-tag">' + esc(t) + '</span>'; }).join(' ');
     return '<div class="note-card" data-id="' + n.id + '">' +
-      '<div class="nc-head"><span class="nc-title">' + esc(chName) + '</span>' +
+      '<div class="nc-head"><span class="nc-title' + (title ? '' : ' is-empty') + '" title="' + esc(ti.text) + '">' + esc(ti.text) + '</span>' +
       '<span class="badge ' + (n.mastered ? 'b-mastered' : 'b-unmastered') + '">' + (n.mastered ? '已掌握' : '未掌握') + '</span></div>' +
-      '<div class="nc-scene">' + (n.scenario ? esc(n.scenario) : '<span class="muted">（空笔记，待补充）</span>') + '</div>' +
+      ((n.scenario && !ti.derived) ? '<div class="nc-scene" title="' + esc(n.scenario) + '">' + esc(n.scenario) + '</div>' : '') +
+      '<div class="nc-sub"><span class="nc-cat' + (n.chapterId ? '' : ' is-none') + '" title="所属分类">' + esc(cat) + '</span></div>' +
       '<div class="nc-foot"><span>' + tags + '</span><span class="muted">' + (n.steps ? n.steps.length : 0) + '步</span></div></div>';
   }
   function renderNoteDetail(id) {
     var n = noteById(id);
     if (!n) return '<div class="empty">笔记不存在</div>';
-    var chName = n.chapterId ? chapterName(n.chapterId) : '未归类';
+    var chName = chapterPath(n, ' → ');
+    var title = (n.title || '').trim();
+    var ti = noteTitleInfo(n);
     var tags = (n.tags || []).map(function (t) { return '<span class="badge b-tag">' + esc(t) + '</span>'; }).join(' ');
     var h = '<div class="detail"><button class="btn sm" id="backToList">← 返回列表</button><div style="height:8px"></div>';
-    h += '<h2>' + esc(chName) + '</h2>';
-    h += '<div class="meta"><span>' + (n.source === 'preset' ? '预置' : '自建') + '</span><span>' + tags + '</span>' +
+    h += '<h2' + (title ? '' : ' class="is-empty"') + '>' + esc(ti.text) + '</h2>';
+    h += '<div class="meta"><span class="cat-badge" title="所属分类">' + esc(chName) + '</span><span>' + tags + '</span>' +
       '<span class="badge ' + (n.mastered ? 'b-mastered' : 'b-unmastered') + '" id="toggleMaster" style="cursor:pointer" title="点击切换掌握状态">' + (n.mastered ? '已掌握' : '未掌握') + '（点击切换）</span></div>';
     h += '<div class="section"><h4>场景描述</h4><div class="scene">' + (n.scenario ? esc(n.scenario) : '<span class="muted">（暂未填写）</span>') + '</div></div>';
     if (n.memoryHint) h += '<div class="section"><div class="hint">💡 ' + esc(n.memoryHint) + '</div></div>';
@@ -734,11 +814,17 @@
     markDirty();
   }
 
-  /* ---- 新建章节 ---- */
+  /* ---- 新建章节 / 子分类 ---- */
   function showAddChapter() {
-    var html = '<div class="modal-mask"><div class="modal" style="max-width:420px"><div class="modal-head"><h3>新建我的章节</h3><button class="close-x" data-close>×</button></div><div class="modal-body">' +
-      '<div class="form-row"><label>说明</label><div class="muted" style="font-size:12px;line-height:1.7">笔记库只有一级章节：笔记直接归到章节下，不再分知识点。</div></div>' +
-      '<div class="form-row"><label>名称</label><input type="text" id="ncName" placeholder="例如：易错题、我的总结、外币折算…"></div>' +
+    var curCh = S.filter.chapterId !== 'all' && chapterName(S.filter.chapterId) ? S.filter.chapterId : '';
+    var parentOpts = '<option value="root"' + (curCh ? '' : ' selected') + '>顶级章节（与已有章节同级）</option>';
+    S.chapters.forEach(function (ch) {
+      parentOpts += '<option value="' + ch.id + '"' + (curCh === ch.id ? ' selected' : '') + '>作为「' + esc(ch.name) + '」的子分类</option>';
+    });
+    var html = '<div class="modal-mask"><div class="modal" style="max-width:470px"><div class="modal-head"><h3>新建章节 / 子分类</h3><button class="close-x" data-close>×</button></div><div class="modal-body">' +
+      '<div class="form-row"><label>归属</label><select id="ncParent">' + parentOpts + '</select>' +
+      '<div class="hintline">' + (S.chapters.length ? '选「顶级章节」= 新建一个章节；选「作为某章节的子分类」= 在那个章节下面缩进一层建子分类，笔记可以挂到子分类下。' : '还没有章节，先建一个顶级章节；以后可以在同一个入口里往章节下面加子分类。') + '</div></div>' +
+      '<div class="form-row"><label>名称</label><input type="text" id="ncName" placeholder="例如：易错题、外购固定资产、我的总结…"></div>' +
       '</div><div class="modal-foot"><button class="btn" data-close>取消</button><button class="btn primary" id="ncOk">创建</button></div></div></div>';
     var layer = openModal(html);
     var root = document.getElementById(MODAL_ROOTS[layer]);
@@ -746,8 +832,22 @@
     setTimeout(function () { input.focus(); }, 30);
     function ok() {
       var name = input.value.trim(); if (!name) { toast('请输入名称', true); return; }
-      S.userChapters.push({ id: uid('ch'), name: name, parentId: 'root', user: true, lib: 'my' });
-      rebuildChapters(); closeModalAt(layer); toast('已创建章节'); markDirty(); renderNotesView();
+      var parentId = root.querySelector('#ncParent').value;
+      var node = { id: uid('ch'), name: name, parentId: parentId, user: true, lib: 'my' };
+      S.userChapters.push(node);
+      rebuildChapters();
+      closeModalAt(layer);
+      S.selectedNoteId = null;
+      if (parentId === 'root') {
+        S.expanded[node.id] = true;
+        S.filter.chapterId = node.id; S.filter.kpId = 'all';
+        toast('已创建章节');
+      } else {
+        S.expanded[parentId] = true;
+        S.filter.chapterId = parentId; S.filter.kpId = node.id;
+        toast('已创建子分类');
+      }
+      markDirty(); renderNotesView();
     }
     root.querySelector('#ncOk').addEventListener('click', ok);
     input.addEventListener('keydown', function (e) { if (e.key === 'Enter') ok(); });
@@ -757,18 +857,26 @@
    * 笔记编辑器（弹层）
    * ============================================================ */
   function openNoteEditor() {
-    var target = S.newTarget || { chapterId: '' };
+    var target = S.newTarget || { chapterId: '', kpId: '' };
     var editing = S.editingId ? noteById(S.editingId) : null;
-    var n = editing || { scenario: '', steps: [], chapterId: target.chapterId || '', tags: [], memoryHint: '', remark: '', relatedIds: [], image: null, mastered: false };
+    var n = editing || { title: '', scenario: '', steps: [], chapterId: target.chapterId || '', kpId: target.kpId || '', tags: [], memoryHint: '', remark: '', relatedIds: [], image: null, mastered: false };
     var chapterOpts = '<option value="">（不归类，仅“全部笔记”可见）</option>';
-    S.chapters.forEach(function (ch) { chapterOpts += '<option value="' + ch.id + '"' + (n.chapterId === ch.id ? ' selected' : '') + '>' + esc(ch.name) + '</option>'; });
-    var chLabel = n.chapterId ? chapterName(n.chapterId) : '未归类';
+    S.chapters.forEach(function (ch) {
+      chapterOpts += '<optgroup label="' + esc(ch.name) + '">' +
+        '<option value="' + ch.id + '"' + (n.chapterId === ch.id && !n.kpId ? ' selected' : '') + '>' + esc(ch.name) + '（章）</option>';
+      (ch.children || []).forEach(function (kp) {
+        chapterOpts += '<option value="' + kp.id + '" data-ch="' + ch.id + '"' + (n.kpId === kp.id ? ' selected' : '') + '>　└ ' + esc(kp.name) + '</option>';
+      });
+      chapterOpts += '</optgroup>';
+    });
+    var chLabel = n.chapterId ? (chapterName(n.chapterId) + (n.kpId ? ' → ' + chapterName(n.kpId) : '')) : '未归类';
     var steps = (n.steps && n.steps.length) ? n.steps : [{}];
     var stepsHtml = steps.map(stepBlockHtml).join('');
     var html = '<div class="modal-mask"><div class="modal wide"><div class="modal-head"><h3>' + (S.editingId ? '编辑笔记' : '新建笔记') + '</h3><button class="close-x" data-close>×</button></div><div class="modal-body">' +
+      '<div class="form-row"><label>标题（笔记列表卡片上主要展示的就是它）</label><input type="text" id="eTitle" placeholder="例如：外购原材料入账（含运费与装卸费）" value="' + esc(n.title || '') + '"></div>' +
       '<div class="form-row"><label>归属章节（已按当前导航自动带入）</label><div class="chapter-view"><span id="chLabel">' + esc(chLabel) + '</span><a class="mini" id="chgChapter">更改</a></div><select id="eChapter" style="display:none">' + chapterOpts + '</select></div>' +
       '<div class="form-row"><label>标签（逗号分隔，如：易错,常考,多步骤）</label><input type="text" id="eTags" value="' + esc((n.tags || []).join(',')) + '"></div>' +
-      '<div class="form-row"><label>场景描述（不含答案，可先留空）</label><textarea id="eScenario" placeholder="可以先只写个标题/关键词，之后再补充分录">' + esc(n.scenario || '') + '</textarea></div>' +
+      '<div class="form-row"><label>场景描述（不含答案，可先留空）</label><textarea id="eScenario" placeholder="这道分录对应的题目 / 业务情境">' + esc(n.scenario || '') + '</textarea></div>' +
       '<div class="form-row"><label>记忆提示语</label><input type="text" id="eHint" value="' + esc(n.memoryHint || '') + '"></div>' +
       '<div class="form-row"><label>分录（每行 = 借/贷 + 科目 + 备注 + 金额）</label>' +
       '<div id="stepsArea">' + stepsHtml + '</div>' +
@@ -865,12 +973,17 @@
       chg.style.display = 'none';
       s.addEventListener('change', function () {
         var o = s.selectedOptions[0];
-        modal.querySelector('#chLabel').textContent = o && o.value ? o.textContent.trim() : '未归类';
+        var txt = '未归类';
+        if (o && o.value) txt = o.dataset.ch ? (chapterName(o.dataset.ch) + ' → ' + o.textContent.replace(/^　└\s*/, '').trim()) : o.textContent.trim();
+        modal.querySelector('#chLabel').textContent = txt;
       });
     });
 
     modal.querySelector('#saveNote').addEventListener('click', function () {
-      var chId = modal.querySelector('#eChapter').value;
+      var chapterSel = modal.querySelector('#eChapter');
+      var selOpt = chapterSel.selectedOptions[0];
+      var chId = chapterSel.value, kpId = '';
+      if (selOpt && selOpt.dataset.ch) { kpId = chapterSel.value; chId = selOpt.dataset.ch; }
       var steps2 = [];
       var ok = true, errMsg = '';
       modal.querySelectorAll('#stepsArea > .step-block').forEach(function (sb) {
@@ -901,8 +1014,9 @@
         id: S.editingId || uid('u'),
         source: S.editingId ? (n.source || 'user') : 'user',
         lib: 'my',
+        title: modal.querySelector('#eTitle').value.trim(),
         chapterId: chId,
-        kpId: '',
+        kpId: kpId || '',
         tags: tags,
         scenario: scenario,
         memoryHint: modal.querySelector('#eHint').value.trim(),
@@ -1208,19 +1322,34 @@
     var steps = (d.steps || []).filter(function (s) { return (s.lines || []).length; });
     if (!steps.length) { toast('草稿里还没有分录，先写点内容', true); return; }
     var chOpts = '<option value="">（不归类，仅“全部笔记”可见）</option>';
-    S.chapters.forEach(function (ch) { chOpts += '<option value="' + ch.id + '">' + esc(ch.name) + '</option>'; });
+    S.chapters.forEach(function (ch) {
+      chOpts += '<optgroup label="' + esc(ch.name) + '">' +
+        '<option value="' + ch.id + '">' + esc(ch.name) + '（章）</option>';
+      (ch.children || []).forEach(function (kp) {
+        chOpts += '<option value="' + kp.id + '" data-ch="' + ch.id + '">　└ ' + esc(kp.name) + '</option>';
+      });
+      chOpts += '</optgroup>';
+    });
+    // 草稿标题是用户改过的（不是默认的「草稿 N」）才带入笔记标题
+    var draftTitle = String(d.title || '').trim();
+    if (/^草稿\s*\d*$/.test(draftTitle)) draftTitle = '';
     var html = '<div class="modal-mask"><div class="modal" style="max-width:460px"><div class="modal-head"><h3>存为笔记</h3><button class="close-x" data-close>×</button></div><div class="modal-body">' +
-      '<div class="form-row"><label>场景描述（可后补）</label><textarea id="dtScene" placeholder="这条分录对应的题目/场景">' + esc(d.title || '') + '</textarea></div>' +
+      '<div class="form-row"><label>标题（笔记卡片上主要展示的就是它）</label><input type="text" id="dtTitle" placeholder="例如：存货盘亏的账务处理" value="' + esc(draftTitle) + '"></div>' +
+      '<div class="form-row"><label>场景描述（可后补）</label><textarea id="dtScene" placeholder="这条分录对应的题目 / 业务情境"></textarea></div>' +
       '<div class="form-row"><label>归属章节</label><select id="dtChapter">' + chOpts + '</select></div>' +
       '<div class="muted" style="font-size:12px">将保留步骤、借贷方向、科目、备注与金额；草稿本身仍保留。</div>' +
       '</div><div class="modal-foot"><button class="btn" data-close>取消</button><button class="btn primary" id="dtOk">创建笔记</button></div></div></div>';
     var layer = openModal(html);
     var root = document.getElementById(MODAL_ROOTS[layer]);
     root.querySelector('#dtOk').addEventListener('click', function () {
+      var title = root.querySelector('#dtTitle').value.trim();
       var scene = root.querySelector('#dtScene').value.trim();
-      var chId = root.querySelector('#dtChapter').value;
+      var dtSel = root.querySelector('#dtChapter');
+      var dtOpt = dtSel.selectedOptions[0];
+      var chId = dtSel.value, kpId = '';
+      if (dtOpt && dtOpt.dataset.ch) { kpId = dtSel.value; chId = dtOpt.dataset.ch; }
       var note = {
-        id: uid('u'), source: 'user', lib: 'my', chapterId: chId, kpId: '',
+        id: uid('u'), source: 'user', lib: 'my', title: title, chapterId: chId, kpId: kpId || '',
         tags: [], scenario: scene, memoryHint: '', remark: '',
         steps: steps.map(function (s) { return { title: s.title || '', lines: (s.lines || []).map(function (l) { return { dir: l.dir, subject: l.subject, remark: l.remark || '', amount: l.amount }; }) }; }),
         relatedIds: [], image: null, mastered: false, createdAt: Date.now(), updatedAt: Date.now()
@@ -1228,7 +1357,7 @@
       steps.forEach(function (s) { (s.lines || []).forEach(function (l) { if (l.subject && !findSubject(l.subject)) addSubjectAuto(l.subject); }); });
       saveNote(note);
       S.view = 'notes'; S.selectedNoteId = note.id;
-      S.filter = { chapterId: 'all', tag: 'all', mastered: 'all', q: '' };
+      S.filter = { chapterId: 'all', kpId: 'all', tag: 'all', mastered: 'all', q: '' };
       closeModalAt(layer);
       renderNavActive();
       toast('已存为笔记');
@@ -1712,6 +1841,9 @@
     S.drafts = d.drafts || [];
     S.meta.filePath = res.filePath || '';
     S.meta.savedAt = res.savedAt || 0;
+    S.expanded = {};
+    S.filter = { chapterId: 'all', kpId: 'all', tag: 'all', mastered: 'all', q: '' };
+    S.selectedNoteId = null;
     rebuildChapters();
     updateDataBadge('saved');
   }
