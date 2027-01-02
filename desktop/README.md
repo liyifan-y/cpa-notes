@@ -24,6 +24,7 @@ desktop/
     live-recognize.js 用真实图片联调识别
     driver-ui.js / driver-modes.js / driver-misc.js / driver-close.js / driver-packaged.js / driver-themes.js / driver-chapters.js
     driver-practice.js / fixture-practice.js   侧栏拖动排序 + 练习模式 UI 验证与数据夹具
+    driver-subjects.js   自定义科目（联想新增 / 改类型 / 改名 / 删除 / 颜色标记）+ 弹层点遮罩不关闭
     fixtures/amounts-steps.png  多步骤+金额+明细括号的识别测试图
 ```
 
@@ -61,5 +62,7 @@ CPA_DESKTOP_USERDATA=<临时 userData> CPA_DESKTOP_DATA=<临时数据文件> \
 - 数据行结构：`{ dir, subject, remark, amount }`（`remark` 可选，旧数据没有也兼容）。
 - 笔记结构：`title`（独立标题，卡片/详情主展示）、`scenario`（场景描述，卡片摘要）、`chapterId` + `kpId`（章节 + 子分类）；`userChapters` 里顶级章节 `parentId: 'root'`，子分类 `parentId: 所属章节 id`，`order` 记录侧栏拖动后的顺序（`rebuildChapters()` 按 order 排序）。旧笔记没有 `title` 时显示「（未命名笔记）」，不拿 `scenario` 顶替。
 - 练习模式：`S.view = 'practice'`；`PQ` 状态机支持 structured（结构化判分：`looseMatch` + `numEq`）与 flash（闪卡逐步揭晓）；只练有分录的笔记，掌握状态通过 `saveNote()` 回写。
+- 科目：`element`（资产/负债/所有者权益/成本/损益）+ `isContra`（备抵）合起来就是「科目类型」；自定义科目用 `userAdded: true` / `custom: true` 标记（旧数据只有 `userAdded` 也认）。联想末尾 `＋ 新增自定义科目` → `showSubjectCard(name, {create:true})`；详情页点科目名同样进 `showSubjectCard` 可改类型，自定义科目可改名（`renameSubjectRefs` 同步笔记/草稿引用）或删除。自定义科目在主色之外用 `--custom / --custom-soft / --custom-border` 暖色变量 + `.custom-tag`「自定义」标签区分（6 套主题均有定义）。
+- 弹层关闭：`onModalClick` 只响应 `[data-close]`（右上角 × 及 取消/关闭/保存 按钮），点击 `.modal-mask` 遮罩**不关闭**弹层（防误触丢内容）。
 - 键盘流：Tab 借/贷 → 科目 → 备注 → 金额 → 下一行借/贷；Enter 在输入框上换下一行、在 借/贷 上跳到本科目；科目联想高亮时 Enter 只选中（`stopPropagation`）。
 - 配色：`style.css` 顶部 6 套变量块（`:root` = Light+，`[data-theme="dark|monokai|onedark|solarized-light|solarized-dark"]`），`index.html` 头部内联脚本先读 `localStorage.cpa_theme` 再加载 CSS，`app.js` 的 `initTheme()/applyTheme()` 绑定下拉框。所有颜色都用 CSS 变量，新增样式不要再写死颜色。

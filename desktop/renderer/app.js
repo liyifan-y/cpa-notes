@@ -62,20 +62,48 @@
 
   /* ---- 科目相关 ---- */
   function normSubject(s) { return String(s || '').replace(/\s+/g, '').replace(/[——\-–]/g, ''); }
-  function findSubject(name) {
+  function findSubjectExact(name) {
     if (!name) return null;
     var key = normSubject(name);
     for (var i = 0; i < S.subjects.length; i++) {
       if (normSubject(S.subjects[i].name) === key) return S.subjects[i];
     }
-    var main = String(name).split(/[——(（]/)[0].trim();
-    if (main && main !== name) {
-      var mk = normSubject(main);
-      for (var j = 0; j < S.subjects.length; j++) {
-        if (normSubject(S.subjects[j].name) === mk) return S.subjects[j];
-      }
-    }
     return null;
+  }
+  function findSubject(name) {
+    var hit = findSubjectExact(name);
+    if (hit) return hit;
+    var main = String(name || '').split(/[——(（]/)[0].trim();
+    if (main && main !== name) return findSubjectExact(main);
+    return null;
+  }
+  // 自定义科目（用户自己新增的，或录入手写科目时自动补进来的）——用不同颜色 +「自定义」标签区分
+  function isCustomSubject(s) { return !!(s && (s.userAdded || s.custom)); }
+  // 科目类型 = 要素类别 + 是否备抵：资产 / 资产备抵 / 负债 / 负债备抵 / 所有者权益 / 所有者权益备抵 / 成本 / 损益
+  var SUBJECT_TYPES = [
+    { key: '资产', element: '资产', isContra: false },
+    { key: '资产备抵', element: '资产', isContra: true },
+    { key: '负债', element: '负债', isContra: false },
+    { key: '负债备抵', element: '负债', isContra: true },
+    { key: '所有者权益', element: '所有者权益', isContra: false },
+    { key: '所有者权益备抵', element: '所有者权益', isContra: true },
+    { key: '成本', element: '成本', isContra: false },
+    { key: '损益', element: '损益', isContra: false }
+  ];
+  function subjectTypeKey(s) {
+    if (!s) return '资产';
+    var k = s.isContra ? (s.element + '备抵') : s.element;
+    for (var i = 0; i < SUBJECT_TYPES.length; i++) { if (SUBJECT_TYPES[i].key === k) return k; }
+    return s.element || '资产';
+  }
+  function subjectTypeByKey(k) {
+    for (var i = 0; i < SUBJECT_TYPES.length; i++) { if (SUBJECT_TYPES[i].key === k) return SUBJECT_TYPES[i]; }
+    return SUBJECT_TYPES[0];
+  }
+  function defaultBalanceFor(element, isContra) {
+    if (element === '资产' || element === '成本') return isContra ? '贷' : '借';
+    if (element === '负债' || element === '所有者权益') return isContra ? '借' : '贷';
+    return '';
   }
   function elClass(element) {
     return { '资产': 'el-asset', '负债': 'el-liab', '所有者权益': 'el-equity', '成本': 'el-cost', '损益': 'el-pl' }[element] || '';
@@ -86,10 +114,13 @@
     var cls = elClass(sub.element);
     var label = sub.isContra ? (sub.element + '·备抵') : sub.element;
     var bcls = sub.isContra ? 'el-contra' : cls;
-    return '<span class="subj-badge ' + bcls + '" data-subj="' + esc(name) + '">' + esc(label) + '</span>';
+    return '<span class="subj-badge ' + bcls + '" data-subj="' + esc(name) + '">' + esc(label) + '</span>' +
+      (isCustomSubject(sub) ? '<span class="custom-tag" data-subj="' + esc(name) + '" title="你自定义的科目，点击可修改类型 / 名称">自定义</span>' : '');
   }
   function subjectClickableHtml(name) {
-    return '<span class="subj" data-subj="' + esc(name) + '">' + esc(name) + '</span>' + subjectBadgeHtml(name);
+    var sub = findSubject(name);
+    var cust = isCustomSubject(sub);
+    return '<span class="subj' + (cust ? ' is-custom' : '') + '" data-subj="' + esc(name) + '"' + (cust ? ' title="自定义科目，点击可修改类型 / 名称"' : '') + '>' + esc(name) + '</span>' + subjectBadgeHtml(name);
   }
   function allTags() {
     var set = {};
@@ -236,31 +267,132 @@
     var root = e.currentTarget;
     var idx = MODAL_ROOTS.indexOf(root.id);
     if (e.target.dataset && e.target.dataset.close !== undefined) { closeModalAt(idx); return; }
-    if (e.target.classList && e.target.classList.contains('modal-mask')) { closeModalAt(idx); return; }
+    // 点弹层外的遮罩不关闭：必须点右上角 ×，或弹层里的 取消 / 关闭 / 保存 等按钮
     if (e.target.closest && e.target.closest('.ac-list')) return;
     var subjEl = e.target.closest ? e.target.closest('[data-subj]') : null;
     if (subjEl) { showSubjectCard(subjEl.dataset.subj); return; }
   }
   function confirmBox(msg, onOk) {
-    var layer = openModal('<div class="modal-mask"><div class="modal" style="max-width:440px"><div class="modal-body" style="padding:22px;white-space:pre-wrap;line-height:1.7">' + esc(msg) +
+    var layer = openModal('<div class="modal-mask"><div class="modal" style="max-width:440px"><div class="modal-head"><h3>请确认</h3><button class="close-x" data-close>×</button></div><div class="modal-body" style="padding:18px 22px;white-space:pre-wrap;line-height:1.7">' + esc(msg) +
       '</div><div class="modal-foot"><button class="btn" data-close>取消</button><button class="btn primary" id="confirmOk">确定</button></div></div></div>');
     var root = document.getElementById(MODAL_ROOTS[layer]);
     root.querySelector('#confirmOk').addEventListener('click', function () { closeModalAt(layer); onOk(); });
   }
-  function showSubjectCard(name) {
-    var s = findSubject(name);
-    if (!s) { toast('科目库中暂无「' + name + '」'); return; }
-    var html = '<div class="modal-mask"><div class="modal subject-card"><div class="modal-head"><h3>科目卡片</h3><button class="close-x" data-close>×</button></div><div class="modal-body">' +
-      '<div class="sc-name">' + esc(s.name) + (s.isContra ? '<span class="badge el-contra" style="margin-left:8px">备抵</span>' : '') + '</div>' +
-      '<div class="kv"><span class="k">报表归属</span><span class="v">' + esc(s.report) + '</span></div>' +
-      '<div class="kv"><span class="k">要素类别</span><span class="v"><span class="subj-badge ' + elClass(s.element) + '">' + esc(s.element) + '</span></span></div>' +
-      '<div class="kv"><span class="k">备抵科目</span><span class="v">' + (s.isContra ? ('是 → 备抵「' + esc(s.contraOf || '') + '」') : '否') + '</span></div>' +
-      '<div class="kv"><span class="k">正常余额方向</span><span class="v">' + esc(s.balance) + '</span></div>' +
-      (s.note ? '<div class="kv"><span class="k">报表列示</span><span class="v">' + esc(s.note) + '</span></div>' : '') +
-      (s.usage ? '<div class="kv"><span class="k">用途</span><span class="v">' + esc(s.usage) + '</span></div>' : '') +
-      (s.trap ? '<div class="kv"><span class="k">易错</span><span class="v" style="color:var(--warn)">' + esc(s.trap) + '</span></div>' : '') +
-      '</div></div></div>';
-    openModal(html);
+  // 科目卡片 / 自定义科目编辑：可改类型（资产 / 资产备抵 / 负债…）；自定义科目可改名、删除
+  // 传 opts.create=true 或名称在科目库中不存在时 = 新建自定义科目（带姓名预填）
+  function showSubjectCard(name, opts) {
+    opts = opts || {};
+    var s = opts.create ? null : (findSubject(name) || null);
+    var isNew = !s;
+    var custom = !isNew && isCustomSubject(s);
+    var canEditName = isNew || custom;
+    var curType = s ? subjectTypeKey(s) : '资产';
+    var typeBadge = s ? '<span class="subj-badge ' + (s.isContra ? 'el-contra' : elClass(s.element)) + '">' + esc(s.isContra ? (s.element + '·备抵') : s.element) + '</span>' : '';
+    var html = '<div class="modal-mask"><div class="modal subject-card" style="max-width:500px"><div class="modal-head"><h3>' + (isNew ? '新增自定义科目' : '科目卡片') + '</h3><button class="close-x" data-close>×</button></div><div class="modal-body">';
+    if (isNew) {
+      html += '<div class="hintline" style="font-size:12.5px;color:var(--muted);line-height:1.7;margin-bottom:12px">科目库里还没有这个科目。填好名称和类型保存后，之后写分录时输入名称或拼音首字母就能直接联想使用；自定义科目会用橙色「自定义」标签标出来。</div>';
+    } else {
+      html += '<div class="sc-name">' + esc(s.name) + typeBadge + (custom ? '<span class="custom-tag">自定义</span>' : '') + '</div>';
+    }
+    html += '<div class="form-row"><label>科目名称' + (canEditName ? '' : '（系统预置科目，名称不可改）') + '</label>' +
+      (canEditName
+        ? '<input type="text" id="scName" value="' + esc(isNew ? (opts.prefill != null ? opts.prefill : name) || '' : s.name) + '" placeholder="例如：投资性房地产累计折旧（摊销）" autocomplete="off">'
+        : '<div class="sc-readonly">' + esc(s.name) + '</div>') + '</div>';
+    html += '<div class="form-row"><label>科目类型</label><select id="scType">' +
+      SUBJECT_TYPES.map(function (t) { return '<option value="' + esc(t.key) + '"' + (t.key === curType ? ' selected' : '') + '>' + esc(t.key) + '</option>'; }).join('') +
+      '</select><div class="hintline">备抵科目（如累计折旧、各项减值准备、累计摊销）请选「资产备抵」「负债备抵」等带「备抵」的类型；保存后分录里的类型标签会跟着变。</div></div>';
+    if (!isNew) {
+      if (s.report) html += '<div class="kv"><span class="k">报表归属</span><span class="v">' + esc(s.report) + '</span></div>';
+      html += '<div class="kv"><span class="k">正常余额方向</span><span class="v" id="scBal">' + esc(s.balance || '—') + '</span></div>';
+      if (s.isContra) html += '<div class="kv"><span class="k">备抵科目</span><span class="v">是' + (s.contraOf ? ' → 备抵「' + esc(s.contraOf) + '」' : '') + '</span></div>';
+      if (s.note && !(custom && String(s.note).indexOf('用户录入') >= 0)) html += '<div class="kv"><span class="k">报表列示</span><span class="v">' + esc(s.note) + '</span></div>';
+      if (s.usage) html += '<div class="kv"><span class="k">用途</span><span class="v">' + esc(s.usage) + '</span></div>';
+      if (s.trap) html += '<div class="kv"><span class="k">易错</span><span class="v" style="color:var(--warn)">' + esc(s.trap) + '</span></div>';
+    }
+    html += '</div><div class="modal-foot">' +
+      (custom ? '<button class="btn danger" id="scDelete" style="margin-right:auto">删除自定义科目</button>' : '') +
+      '<button class="btn" data-close>' + (isNew ? '取消' : '关闭') + '</button>' +
+      '<button class="btn primary" id="scSave">' + (isNew ? '新增科目' : '保存修改') + '</button></div></div></div>';
+    var layer = openModal(html);
+    var root = document.getElementById(MODAL_ROOTS[layer]);
+    var nameInp = root.querySelector('#scName');
+    var typeSel = root.querySelector('#scType');
+    if (nameInp) { setTimeout(function () { nameInp.focus(); if (isNew) nameInp.select(); }, 30); }
+    typeSel.addEventListener('change', function () {
+      var bal = root.querySelector('#scBal');
+      if (!bal) return;
+      var tp = subjectTypeByKey(typeSel.value);
+      var b = defaultBalanceFor(tp.element, tp.isContra);
+      if (b) bal.textContent = b;
+    });
+    function finish(nm) {
+      closeModalAt(layer);
+      if (!opts.noRefresh) renderAfterSubjectChange();
+      if (opts.onSaved) opts.onSaved(nm);
+    }
+    root.querySelector('#scSave').addEventListener('click', function () {
+      var nm = nameInp ? nameInp.value.trim() : (s ? s.name : '');
+      if (!nm) { toast('请输入科目名称', true); if (nameInp) nameInp.focus(); return; }
+      var tp = subjectTypeByKey(typeSel.value);
+      var dup = findSubjectExact(nm);
+      if (dup && (!s || dup !== s)) { toast('科目「' + nm + '」已存在', true); if (nameInp) nameInp.focus(); return; }
+      if (isNew) {
+        var ns = {
+          name: nm, report: '', element: tp.element, isContra: tp.isContra, contraOf: null,
+          balance: defaultBalanceFor(tp.element, tp.isContra) || '借', note: '', usage: '', trap: '',
+          py: window.toPinyinInitials(nm), userAdded: true, custom: true
+        };
+        S.subjects.push(ns);
+        markDirty();
+        toast('已新增自定义科目「' + nm + '」');
+        finish(nm);
+        return;
+      }
+      var oldName = s.name;
+      var changedType = (s.element !== tp.element || !!s.isContra !== tp.isContra);
+      s.element = tp.element;
+      s.isContra = tp.isContra;
+      if (changedType) {
+        var b = defaultBalanceFor(tp.element, tp.isContra);
+        if (b) s.balance = b;
+      }
+      if (nm !== oldName) {
+        s.name = nm;
+        s.py = window.toPinyinInitials(nm);
+        renameSubjectRefs(oldName, nm);
+      }
+      markDirty();
+      toast('已保存科目「' + nm + '」');
+      finish(nm);
+    });
+    var delBtn = root.querySelector('#scDelete');
+    if (delBtn && s) {
+      delBtn.addEventListener('click', function () {
+        confirmBox('删除自定义科目「' + s.name + '」？\n\n已经写进分录里的科目名称会保留，但不再显示类型标签和自定义颜色；之后仍可重新新增同名科目。', function () {
+          closeModalAt(layer);
+          S.subjects = S.subjects.filter(function (x) { return x !== s; });
+          markDirty();
+          toast('已删除自定义科目「' + s.name + '」');
+          renderAfterSubjectChange();
+        });
+      });
+    }
+  }
+  function renameSubjectRefs(oldName, newName) {
+    function walk(steps) {
+      (steps || []).forEach(function (st) {
+        (st.lines || []).forEach(function (l) { if (l.subject === oldName) l.subject = newName; });
+      });
+    }
+    S.notes.forEach(function (n) { walk(n.steps); });
+    S.drafts.forEach(function (d) { walk(d.steps); });
+    S.subjects.forEach(function (x) { if (x.contraOf === oldName) x.contraOf = newName; });
+  }
+  // 科目被新增 / 修改后刷新当前页面（有其它弹层开着时不打扰，避免冲掉正在编辑的内容）
+  function renderAfterSubjectChange() {
+    if (anyModalOpen()) return;
+    if (S.view === 'notes') renderNotesView();
+    else if (S.view === 'practice') { if (PQ) renderPracticeStage(); else renderPracticeView(); }
   }
 
   /* ============================================================
@@ -509,6 +641,21 @@
     var list = document.createElement('div'); list.className = 'ac-list hidden'; wrap.appendChild(list);
     var activeIdx = -1;
     function items() { return list.querySelectorAll('.ac-item'); }
+    // 输入的是自定义科目时，输入框用暖色边框/底色标出来
+    function syncCustom() {
+      var s = findSubjectExact(inp.value.trim());
+      var c = isCustomSubject(s);
+      inp.classList.toggle('is-custom-subject', c);
+      if (c) inp.title = '自定义科目（' + (s.isContra ? (s.element + '·备抵') : s.element) + '）';
+      else inp.removeAttribute('title');
+    }
+    function openCreator(prefill) {
+      list.classList.add('hidden'); activeIdx = -1;
+      showSubjectCard(prefill || '', {
+        create: true, prefill: prefill || '', noRefresh: true,
+        onSaved: function (nm) { inp.value = nm; syncCustom(); inp.focus(); list.classList.add('hidden'); activeIdx = -1; }
+      });
+    }
     function setActive(idx) {
       var all = items();
       if (!all.length) { activeIdx = -1; return; }
@@ -521,32 +668,52 @@
     function pickActive() {
       var all = items();
       if (activeIdx < 0 || activeIdx >= all.length) return false;
-      inp.value = all[activeIdx].dataset.name;
+      var it = all[activeIdx];
+      if (it.dataset.add !== undefined) { openCreator(inp.value.trim()); return true; }
+      inp.value = it.dataset.name;
       list.classList.add('hidden');
       activeIdx = -1;
+      syncCustom();
       return true;
     }
     function upd() {
-      var q = inp.value.trim().toLowerCase();
+      syncCustom();
+      var raw = inp.value.trim();
+      var q = raw.toLowerCase();
       if (!q) { list.classList.add('hidden'); activeIdx = -1; return; }
       var qpy = window.toPinyinInitials(q);
       var hits = S.subjects.filter(function (s) {
         return s.name.toLowerCase().indexOf(q) >= 0 || (s.py || '').indexOf(q) >= 0 || (s.py || '').indexOf(qpy) >= 0;
-      }).slice(0, 10);
-      if (!hits.length) { list.classList.add('hidden'); activeIdx = -1; return; }
-      list.innerHTML = hits.map(function (s) {
-        return '<div class="ac-item" data-name="' + esc(s.name) + '"><span>' + esc(s.name) + subjectBadgeHtml(s.name) + '</span><span class="muted">' + esc(s.py || '') + '</span></div>';
+      });
+      hits.sort(function (a, b) {
+        var ae = normSubject(a.name) === normSubject(raw) ? 0 : 1;
+        var be = normSubject(b.name) === normSubject(raw) ? 0 : 1;
+        return ae - be;
+      });
+      hits = hits.slice(0, 10);
+      var exact = !!findSubjectExact(raw);
+      var html = hits.map(function (s) {
+        return '<div class="ac-item' + (isCustomSubject(s) ? ' is-custom' : '') + '" data-name="' + esc(s.name) + '"><span>' + esc(s.name) + subjectBadgeHtml(s.name) + '</span><span class="muted">' + esc(s.py || '') + '</span></div>';
       }).join('');
+      // 输入的名称在科目库里不存在（或只是模糊命中）→ 末尾给一个「新增自定义科目」入口
+      if (!exact) {
+        html += '<div class="ac-item ac-add" data-add="1"><span>＋ 新增自定义科目「' + esc(raw) + '」</span><span class="muted">设置类型后即可使用</span></div>';
+      }
+      if (!html) { list.classList.add('hidden'); activeIdx = -1; return; }
+      list.innerHTML = html;
       activeIdx = -1;
       list.classList.remove('hidden');
     }
     inp.addEventListener('input', upd);
     inp.addEventListener('focus', upd);
+    inp.addEventListener('blur', syncCustom);
     list.addEventListener('mousedown', function (e) {
       // mousedown 而不是 click：避免焦点先丢导致后续 Tab 流断开
       var it = e.target.closest('.ac-item'); if (!it) return;
       e.preventDefault();
+      if (it.dataset.add !== undefined) { openCreator(inp.value.trim()); return; }
       inp.value = it.dataset.name; list.classList.add('hidden'); activeIdx = -1;
+      syncCustom();
       inp.focus();
     });
     inp.addEventListener('keydown', function (e) {
@@ -901,9 +1068,10 @@
     markDirty();
   }
   function addSubjectAuto(name) {
-    var s = { name: name, report: '资产负债表', element: '资产', isContra: false, contraOf: null, balance: '借', note: '（用户录入，属性待补充）', usage: '', trap: '', py: window.toPinyinInitials(name), userAdded: true };
+    var s = { name: name, report: '', element: '资产', isContra: false, contraOf: null, balance: '借', note: '', usage: '', trap: '', py: window.toPinyinInitials(name), userAdded: true, custom: true };
     S.subjects.push(s);
     markDirty();
+    return s;
   }
 
   /* ---- 新建章节 / 子分类 ---- */
@@ -1010,7 +1178,8 @@
       '<div class="form-row"><label>分录（每行 = 借/贷 + 科目 + 备注 + 金额）</label>' +
       '<div id="stepsArea">' + stepsHtml + '</div>' +
       '<div class="steps-toolbar"><button type="button" class="btn" id="addStep">+ 增加步骤</button><button type="button" class="btn" id="eRecognize" title="选择一张分录截图，自动识别成下面的分录行">📷 识别截图录入</button><span class="muted" style="font-size:12px">也可直接 Ctrl+V 粘贴截图 / 分录文字，识别后先给你核对再插入</span></div>' +
-      '<div class="muted" style="font-size:12px;margin-top:6px">快捷键：Tab 借/贷 → 科目 → 备注 → 金额 → 下一行 · Enter 换行 · ↑↓ 切换借/贷</div></div>' +
+      '<div class="muted" style="font-size:12px;margin-top:6px">快捷键：Tab 借/贷 → 科目 → 备注 → 金额 → 下一行 · Enter 换行 · ↑↓ 切换借/贷</div>' +
+      '<div class="muted" style="font-size:12px;margin-top:4px">科目库里没有的科目：在科目框输入名称，点联想末尾「＋ 新增自定义科目」设置类型（资产 / 资产备抵等）；保存后点分录里的科目名可随时改类型、改名。</div></div>' +
       '<div class="form-row"><label>备注 / 易错点（整条笔记的说明，可编号列点）</label><textarea id="eRemark">' + esc(n.remark || '') + '</textarea></div>' +
       '<div class="form-row"><label>附图（点右侧选择文件；粘贴截图会直接识别成分录）</label><input type="file" id="eImage" accept="image/*" style="font-size:12px"> <span id="imgStat" class="muted"></span>' +
       '<span id="imgRecWrap" class="hidden"> · <a id="imgRecognize" style="color:var(--primary);cursor:pointer;text-decoration:underline">识别这张图录入分录</a></span>' +
@@ -1132,7 +1301,7 @@
           var amtNum = amtRaw === '' ? null : parseFloat(amtRaw);
           if (amtRaw !== '' && isNaN(amtNum)) { ok = false; errMsg = '金额格式错误：' + amtRaw; return; }
           lines.push({ dir: dir, subject: subj, remark: remark, amount: amtNum });
-          if (!findSubject(subj)) addSubjectAuto(subj);
+          if (!findSubjectExact(subj)) addSubjectAuto(subj);
         });
         if (lines.length) steps2.push({ title: title, lines: lines });
       });
@@ -1483,7 +1652,7 @@
         steps: steps.map(function (s) { return { title: s.title || '', lines: (s.lines || []).map(function (l) { return { dir: l.dir, subject: l.subject, remark: l.remark || '', amount: l.amount }; }) }; }),
         relatedIds: [], image: null, mastered: false, createdAt: Date.now(), updatedAt: Date.now()
       };
-      steps.forEach(function (s) { (s.lines || []).forEach(function (l) { if (l.subject && !findSubject(l.subject)) addSubjectAuto(l.subject); }); });
+      steps.forEach(function (s) { (s.lines || []).forEach(function (l) { if (l.subject && !findSubjectExact(l.subject)) addSubjectAuto(l.subject); }); });
       saveNote(note);
       S.view = 'notes'; S.selectedNoteId = note.id;
       S.filter = { chapterId: 'all', kpId: 'all', tag: 'all', mastered: 'all', q: '' };
